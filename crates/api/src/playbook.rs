@@ -255,10 +255,14 @@ mod tests {
     use super::Playbook;
     use std::path::Path;
 
+    fn project_playbook() -> Playbook {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../playbooks/indic_legal.yaml");
+        Playbook::load(&path).expect("project playbook should be valid")
+    }
+
     #[test]
     fn project_playbook_loads_and_builds_questions() {
-        let playbook = Playbook::load(Path::new("playbooks/indic_legal.yaml"))
-            .expect("project playbook should be valid");
+        let playbook = project_playbook();
         assert_eq!(playbook.rules.len(), 8);
         let questions = playbook.build_questions().expect("questions should build");
         for id in ["decision", "risk", "review"] {
@@ -268,8 +272,7 @@ mod tests {
 
     #[test]
     fn prompt_inserts_clause_last_without_placeholders() {
-        let playbook = Playbook::load(Path::new("playbooks/indic_legal.yaml"))
-            .expect("project playbook should be valid");
+        let playbook = project_playbook();
         let rule = &playbook.rules[0];
         let prompt = playbook
             .render_prompt(rule, "The clause text.", "hi")

@@ -6,12 +6,12 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-COPY Cargo.toml Cargo.lock build.rs ./
-COPY src ./src
+COPY Cargo.toml Cargo.lock ./
+COPY crates ./crates
 
 # laya-onnx enables ort's download-binaries feature by default, so the CPU
 # ONNX Runtime is fetched during this build. No Python runs in the image.
-RUN cargo build --release --locked
+RUN cargo build --release --locked -p clauseguard-runner
 
 RUN mkdir -p /out/lib \
     && cp target/release/clauseguard-runner /out/ \

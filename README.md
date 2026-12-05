@@ -180,7 +180,7 @@ models/clauseguard-laya-indic/
 ```
 
 The checkpoint must be trained with the same question text the runner builds
-from `src/playbook.rs`:
+from `crates/api/src/playbook.rs`:
 
 - `decision`: choice with `accept`, `redline`, `escalate`.
 - `risk`: score with `low`, `medium`, `high`, `critical`.
@@ -240,7 +240,7 @@ cargo clippy --all-targets -- -D warnings
 The service can run without a model for API work:
 
 ```bash
-MODEL_REQUIRED=false cargo run
+MODEL_REQUIRED=false cargo run -p clauseguard-runner
 ```
 
 The first build fetches `laya-onnx` from git and downloads the ONNX Runtime CPU
@@ -264,14 +264,18 @@ binary through `ort`'s `download-binaries` feature.
 ## Repository layout
 
 ```text
-src/
-├── main.rs       startup, model loading, routes
-├── api.rs        HTTP handlers and errors
-├── audit.rs      clause x rule inference loop
-├── config.rs     environment configuration
-├── playbook.rs   playbook schema, validation, questions, prompts
-├── segment.rs    clause splitting
-└── state.rs      shared application state
+crates/
+├── api/
+│   ├── src/
+│   │   ├── main.rs       startup, model loading, routes
+│   │   ├── api.rs        HTTP handlers and errors
+│   │   ├── audit.rs      clause x rule inference loop
+│   │   ├── config.rs     environment configuration
+│   │   ├── playbook.rs   playbook schema, validation, questions, prompts
+│   │   ├── segment.rs    clause splitting
+│   │   └── state.rs      shared application state
+│   └── build.rs          macOS compiler-rt link shim
+└── docs/                 pure document pipeline; no HTTP or model
 playbooks/
 └── indic_legal.yaml
 models/

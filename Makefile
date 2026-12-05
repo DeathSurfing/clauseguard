@@ -14,7 +14,7 @@ test:
 	$(CARGO) test
 
 run:
-	$(CARGO) run
+	$(CARGO) run -p clauseguard-runner
 
 fmt:
 	$(CARGO) fmt
