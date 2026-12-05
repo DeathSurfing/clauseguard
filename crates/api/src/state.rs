@@ -1,12 +1,12 @@
 use std::{sync::Arc, time::Instant};
 
-use laya::{LayaEngine, QuestionSet};
+use laya::QuestionSet;
 
-use crate::{config::Config, playbook::Playbook};
+use crate::{config::Config, inference::Inference, playbook::Playbook};
 
 #[derive(Clone)]
 pub struct AppState {
-    pub engine: Option<Arc<LayaEngine>>,
+    pub inference: Option<Arc<dyn Inference>>,
     pub playbook: Arc<Playbook>,
     pub questions: Arc<QuestionSet>,
     pub config: Arc<Config>,
@@ -16,6 +16,6 @@ pub struct AppState {
 
 impl AppState {
     pub fn model_loaded(&self) -> bool {
-        self.engine.is_some()
+        self.inference.is_some()
     }
 }

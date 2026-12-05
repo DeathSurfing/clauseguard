@@ -6,9 +6,30 @@ use std::{
 
 use anyhow::{Context, Result};
 
+/// Which inference backend startup should wire into [`AppState`](crate::state::AppState).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InferenceBackend {
+    /// The exported Laya ONNX checkpoint, loaded from `MODEL_DIR`.
+    Laya,
+    /// A deterministic in-process backend for tests and local smoke runs.
+    Fake,
+}
+
+impl InferenceBackend {
+    fn from_env() -> Result<Self> {
+        let value = env::var("MODEL_BACKEND").unwrap_or_else(|_| "laya".to_string());
+        match value.trim().to_ascii_lowercase().as_str() {
+            "laya" => Ok(Self::Laya),
+            "fake" => Ok(Self::Fake),
+            other => anyhow::bail!("MODEL_BACKEND must be 'laya' or 'fake'; got '{other}'"),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Config {
     pub bind_addr: SocketAddr,
+    pub inference_backend: InferenceBackend,
     pub model_dir: PathBuf,
     pub playbook_path: PathBuf,
     pub model_required: bool,
@@ -42,6 +63,7 @@ impl Config {
 
         Ok(Self {
             bind_addr,
+            inference_backend: InferenceBackend::from_env()?,
             model_dir,
             playbook_path,
             model_required: env_bool("MODEL_REQUIRED", true),

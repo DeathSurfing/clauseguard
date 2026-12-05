@@ -1,8 +1,6 @@
 use std::collections::HashSet;
 
-use laya::{Answer, LayaEngine, LayaResult, LongOptions, QuestionSet};
 use serde::{Deserialize, Serialize};
-use tracing::warn;
 
 use crate::{
     api::ApiError,
@@ -10,8 +8,6 @@ use crate::{
     segment::split_clauses,
     state::AppState,
 };
-
-const LONG_CLAUSE_CHARS: usize = 2_500;
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct AuditRequest {
@@ -99,13 +95,12 @@ pub fn run(state: &AppState, request: AuditRequest) -> Result<AuditResponse, Api
     let language = resolve_language(state, &request, &clauses)?;
     let rules = select_rules(&state.playbook, request.rules.as_deref())?;
 
-    let engine = state.engine.as_ref().ok_or_else(|| {
+    let inference = state.inference.as_ref().ok_or_else(|| {
         ApiError::service_unavailable(
             "The Laya model is not loaded. Set MODEL_DIR to an exported ONNX checkpoint and restart.",
         )
     })?;
 
-    let mut model_name = "laya-rl-agent".to_string();
     let mut clause_results = Vec::with_capacity(clauses.len());
     let mut redlines = Vec::new();
     let mut escalations = Vec::new();
@@ -122,58 +117,13 @@ pub fn run(state: &AppState, request: AuditRequest) -> Result<AuditResponse, Api
                 .playbook
                 .render_prompt(rule, clause, &language)
                 .map_err(|error| ApiError::internal(error.to_string()))?;
-            let result = predict(engine, &prompt, &state.questions, clause)?;
-            model_name = result.model().to_string();
+            let answer = inference
+                .predict(&prompt, &state.questions, clause)
+                .map_err(|error| ApiError::internal(error.to_string()))?;
 
-            let decision_answer = result
-                .get("decision")
-                .ok_or_else(|| ApiError::internal("model returned no 'decision' answer"))?;
-            let decision_choice = decision_answer
-                .as_choice()
-                .ok_or_else(|| ApiError::internal("'decision' answer is not a choice"))?;
-            let decision = if state
-                .playbook
-                .output_contract
-                .decision
-                .labels
-                .iter()
-                .any(|label| label == &decision_choice.choice)
-            {
-                decision_choice.choice.clone()
-            } else {
-                warn!(
-                    rule = %rule.id,
-                    choice = %decision_choice.choice,
-                    "model returned an unknown decision label; escalating"
-                );
-                "escalate".to_string()
-            };
-
-            let risk_answer = result
-                .get("risk")
-                .ok_or_else(|| ApiError::internal("model returned no 'risk' answer"))?;
-            let risk_score_answer = risk_answer
-                .as_score()
-                .ok_or_else(|| ApiError::internal("'risk' answer is not a score"))?;
-            let risk_index = risk_score_answer.most_likely_level();
-            let risk = state
-                .playbook
-                .output_contract
-                .risk
-                .levels
-                .get(risk_index)
-                .cloned()
-                .unwrap_or_else(|| "critical".to_string());
-
-            let review_answer = result
-                .get("review")
-                .ok_or_else(|| ApiError::internal("model returned no 'review' answer"))?;
-            let review_noul = review_answer
-                .as_noul()
-                .ok_or_else(|| ApiError::internal("'review' answer is not a noul"))?;
-            let review = review_noul.value();
-            let review_probability = review_noul.probability;
-            let requires_review = decision == "escalate" || review;
+            let decision = answer.decision;
+            let risk = answer.risk;
+            let requires_review = decision == "escalate" || answer.review;
 
             let replacement = if decision == "redline" {
                 Some(
@@ -215,7 +165,7 @@ pub fn run(state: &AppState, request: AuditRequest) -> Result<AuditResponse, Api
                     title: rule.title.clone(),
                     decision: decision.clone(),
                     risk: risk.clone(),
-                    review_probability,
+                    review_probability: answer.review_probability,
                 });
             }
 
@@ -226,11 +176,11 @@ pub fn run(state: &AppState, request: AuditRequest) -> Result<AuditResponse, Api
                 severity: rule.severity.clone(),
                 decision,
                 risk,
-                risk_score: risk_score_answer.score,
-                review,
+                risk_score: answer.risk_score,
+                review: answer.review,
                 requires_review,
-                confidence: decision_answer.answer_confidence(),
-                action_probability: decision_answer.action().act_probability,
+                confidence: answer.confidence,
+                action_probability: answer.action_probability,
                 replacement,
                 citations: rule.citations.clone(),
             });
@@ -244,7 +194,7 @@ pub fn run(state: &AppState, request: AuditRequest) -> Result<AuditResponse, Api
     }
 
     Ok(AuditResponse {
-        model: model_name,
+        model: inference.model_name().to_string(),
         jurisdiction: state.playbook.jurisdiction.clone(),
         language,
         clauses: clause_results,
@@ -253,20 +203,6 @@ pub fn run(state: &AppState, request: AuditRequest) -> Result<AuditResponse, Api
         summary,
         disclaimer: state.playbook.disclaimer.clone(),
     })
-}
-
-fn predict(
-    engine: &LayaEngine,
-    prompt: &str,
-    questions: &QuestionSet,
-    clause: &str,
-) -> Result<LayaResult, ApiError> {
-    let result = if clause.chars().count() > LONG_CLAUSE_CHARS {
-        engine.predict_long(prompt, questions, &LongOptions::new())
-    } else {
-        engine.predict(prompt, questions)
-    };
-    result.map_err(|error| ApiError::internal(format!("Laya inference failed: {error}")))
 }
 
 fn prepare_clauses(state: &AppState, request: &AuditRequest) -> Result<Vec<String>, ApiError> {
@@ -404,17 +340,6 @@ fn update_highest_risk(state: &AppState, risk: &str, highest: &mut Option<String
     let current = highest.as_deref().and_then(rank);
     if incoming.is_some() && (current.is_none() || incoming > current) {
         *highest = Some(risk.to_string());
-    }
-}
-
-// Keep the `Answer` import meaningful for downstream maintainers who extend the
-// answer handling; the helpers above use typed `as_*` accessors on `LayaResult`.
-#[allow(dead_code)]
-fn _answer_type_marker(answer: &Answer) -> &'static str {
-    match answer {
-        Answer::Choice(_) => "choice",
-        Answer::Score(_) => "score",
-        Answer::Noul(_) => "noul",
     }
 }
 

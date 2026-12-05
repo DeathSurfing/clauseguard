@@ -1,0 +1,169 @@
+pub mod api;
+pub mod audit;
+pub mod config;
+pub mod inference;
+pub mod playbook;
+pub mod segment;
+pub mod state;
+
+use std::{sync::Arc, time::Instant};
+
+use anyhow::{Context, Result};
+use axum::{
+    extract::DefaultBodyLimit,
+    routing::{get, post},
+    Router,
+};
+use laya::{LayaCheckpoint, LayaEngine, LayaExecutionProvider, LayaOptions};
+use tracing::{error, info, warn};
+use tracing_subscriber::EnvFilter;
+
+use crate::{
+    config::{Config, InferenceBackend},
+    inference::{FakeInference, Inference, LayaInference},
+    playbook::Playbook,
+    state::AppState,
+};
+
+/// Build the HTTP app from fully constructed state. Startup and tests share
+/// this factory so a test exercises the routes the binary serves.
+pub fn build_app(state: AppState) -> Router {
+    let max_body_bytes = state.config.max_body_bytes;
+    Router::new()
+        .route("/health", get(api::health))
+        .route("/ready", get(api::ready))
+        .route("/v1/rules", get(api::rules))
+        .route("/v1/audit", post(api::audit))
+        .layer(DefaultBodyLimit::max(max_body_bytes))
+        .with_state(state)
+}
+
+/// Load configuration and the playbook, wire the configured inference backend,
+/// and serve until a shutdown signal arrives.
+pub async fn run() -> Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| EnvFilter::new("clauseguard_runner=info,tower_http=info")),
+        )
+        .init();
+
+    let config = Config::from_env().context("load configuration")?;
+    let playbook = Playbook::load(&config.playbook_path).context("load playbook")?;
+    let questions = playbook
+        .build_questions()
+        .context("build typed-decision questions")?;
+
+    let (inference, model_error) = match config.inference_backend {
+        InferenceBackend::Fake => {
+            info!("MODEL_BACKEND=fake: serving deterministic fake inference");
+            (
+                Some(Arc::new(FakeInference::new()) as Arc<dyn Inference>),
+                None,
+            )
+        }
+        InferenceBackend::Laya => match load_engine(&config) {
+            Ok(engine) => {
+                let inference = LayaInference::new(engine, playbook.output_contract.clone());
+                (Some(Arc::new(inference) as Arc<dyn Inference>), None)
+            }
+            Err(error) if config.model_required => {
+                return Err(error).context(
+                    "the model could not be loaded and MODEL_REQUIRED is true; set \
+                     MODEL_REQUIRED=false to start in degraded mode",
+                );
+            }
+            Err(error) => {
+                warn!(%error, "starting without a model because MODEL_REQUIRED is false");
+                (None, Some(Arc::new(error.to_string())))
+            }
+        },
+    };
+
+    let bind_addr = config.bind_addr;
+    let state = AppState {
+        inference,
+        playbook: Arc::new(playbook),
+        questions: Arc::new(questions),
+        config: Arc::new(config),
+        model_error,
+        started: Instant::now(),
+    };
+    let app = build_app(state);
+
+    let listener = tokio::net::TcpListener::bind(bind_addr)
+        .await
+        .with_context(|| format!("bind {bind_addr}"))?;
+    info!(%bind_addr, "ClauseGuard model runner listening");
+
+    axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown_signal())
+        .await
+        .context("serve HTTP")?;
+    Ok(())
+}
+
+fn load_engine(config: &Config) -> Result<Arc<LayaEngine>> {
+    if !config.model_dir.is_dir() {
+        anyhow::bail!(
+            "MODEL_DIR does not point to a directory: {}",
+            config.model_dir.display()
+        );
+    }
+
+    let execution_provider = match config.device.as_str() {
+        "cuda" | "gpu" => LayaExecutionProvider::Cuda,
+        "directml" => LayaExecutionProvider::DirectMl,
+        "cpu" => LayaExecutionProvider::Cpu,
+        other => {
+            anyhow::bail!("DEVICE must be cpu, cuda, or directml; got '{other}'");
+        }
+    };
+
+    let options = LayaOptions {
+        model_directory: Some(config.model_dir.clone()),
+        checkpoint: LayaCheckpoint::Multilingual,
+        execution_provider,
+        intra_op_threads: config.engine_threads,
+        allow_download: false,
+        ..LayaOptions::default()
+    };
+
+    let engine = LayaEngine::create(options).with_context(|| {
+        format!(
+            "load ONNX checkpoint from {} (expected model.onnx + model.onnx.data, or \
+             encoder.onnx + head.onnx, plus rl_agent_config.json and tokenizer/)",
+            config.model_dir.display()
+        )
+    })?;
+
+    info!(model_dir = %config.model_dir.display(), "model loaded");
+    Ok(Arc::new(engine))
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        if let Err(error) = tokio::signal::ctrl_c().await {
+            error!(%error, "failed to install Ctrl-C handler");
+        }
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut signal) => {
+                signal.recv().await;
+            }
+            Err(error) => error!(%error, "failed to install SIGTERM handler"),
+        }
+    };
+
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        _ = ctrl_c => {},
+        _ = terminate => {},
+    }
+    info!("shutdown signal received");
+}

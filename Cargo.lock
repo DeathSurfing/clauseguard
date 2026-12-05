@@ -195,6 +195,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
+ "http-body-util",
  "laya-onnx",
  "regex",
  "serde",
@@ -202,6 +203,7 @@ dependencies = [
  "serde_yaml",
  "thiserror",
  "tokio",
+ "tower",
  "tracing",
  "tracing-subscriber",
 ]
