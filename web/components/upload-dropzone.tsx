@@ -198,6 +198,7 @@ export function UploadDropzone() {
           <input
             ref={inputRef}
             type="file"
+            aria-label="Choose a contract to upload"
             accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
             className="sr-only"
             tabIndex={-1}
