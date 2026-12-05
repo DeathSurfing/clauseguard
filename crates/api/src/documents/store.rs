@@ -85,6 +85,9 @@ impl DocumentStore {
             status: DocumentStatus::Extracted,
             blocks: document.blocks.len(),
             clauses: document.clauses.len(),
+            size_bytes: document.bytes.len() as u64,
+            latest_job_id: None,
+            latest_job_status: None,
             created_at: now(),
         };
         let stored = StoredDocument {
@@ -180,6 +183,10 @@ impl DocumentStore {
             error: None,
             created_at: now(),
         };
+        if let Some(document) = inner.documents.get_mut(&document_id) {
+            document.summary.latest_job_id = Some(job.id);
+            document.summary.latest_job_status = Some(JobStatus::Queued);
+        }
         inner.active_jobs.insert(document_id, job.id);
         inner.jobs.insert(job.id, job.clone());
         Ok(job)
@@ -190,10 +197,17 @@ impl DocumentStore {
     }
 
     pub async fn begin_job(&self, job_id: Uuid) {
-        if let Some(job) = self.inner.write().await.jobs.get_mut(&job_id) {
-            if job.status == JobStatus::Queued {
-                job.status = JobStatus::Running;
-            }
+        let mut inner = self.inner.write().await;
+        let Some(job) = inner.jobs.get_mut(&job_id) else {
+            return;
+        };
+        if job.status == JobStatus::Queued {
+            job.status = JobStatus::Running;
+        }
+        let document_id = job.document_id;
+        if let Some(document) = inner.documents.get_mut(&document_id) {
+            document.summary.latest_job_id = Some(job_id);
+            document.summary.latest_job_status = Some(JobStatus::Running);
         }
     }
 
@@ -221,6 +235,8 @@ impl DocumentStore {
         if let Some(document) = inner.documents.get_mut(&document_id) {
             document.findings = findings;
             document.audited = true;
+            document.summary.latest_job_id = Some(job_id);
+            document.summary.latest_job_status = Some(JobStatus::Succeeded);
         }
         if let Some(job) = inner.jobs.get_mut(&job_id) {
             job.status = JobStatus::Succeeded;
@@ -238,6 +254,10 @@ impl DocumentStore {
         if let Some(job) = inner.jobs.get_mut(&job_id) {
             job.status = JobStatus::Failed;
             job.error = Some(message);
+        }
+        if let Some(document) = inner.documents.get_mut(&document_id) {
+            document.summary.latest_job_id = Some(job_id);
+            document.summary.latest_job_status = Some(JobStatus::Failed);
         }
         inner.active_jobs.remove(&document_id);
     }
@@ -380,10 +400,26 @@ fn apply_decision(
         }
     };
 
-    let finding = &mut document.findings[index];
-    finding.status = status;
-    finding.edited_replacement = edited;
-    Ok(finding.clone())
+    let clause_id = document.findings[index].clause_id;
+    let finding_id = document.findings[index].id;
+    {
+        let finding = &mut document.findings[index];
+        finding.status = status;
+        finding.edited_replacement = edited;
+    }
+    if matches!(status, FindingStatus::Accepted | FindingStatus::Edited) {
+        for other in document.findings.iter_mut() {
+            if other.id != finding_id
+                && other.clause_id == clause_id
+                && other.decision == "redline"
+                && other.status == FindingStatus::Pending
+            {
+                other.status = FindingStatus::Rejected;
+                other.edited_replacement = None;
+            }
+        }
+    }
+    Ok(document.findings[index].clone())
 }
 
 fn require_redline(decision: &str, status: &str) -> Result<(), ApiError> {

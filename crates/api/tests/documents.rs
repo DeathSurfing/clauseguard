@@ -7,9 +7,10 @@ use std::{
 
 use axum::{
     body::Body,
-    http::{Request, StatusCode},
+    http::{header, HeaderMap, Request, StatusCode},
     Router,
 };
+use clauseguard_docs::{read_docx, DocxLimits};
 use clauseguard_runner::{
     build_app,
     config::{Config, InferenceBackend},
@@ -89,6 +90,24 @@ async fn send(app: &Router, request: Request<Body>) -> (StatusCode, Value) {
             .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&bytes).into_owned()))
     };
     (status, body)
+}
+
+async fn send_raw(app: &Router, request: Request<Body>) -> (StatusCode, HeaderMap, Vec<u8>) {
+    let response = app
+        .clone()
+        .oneshot(request)
+        .await
+        .expect("the router should answer");
+    let status = response.status();
+    let headers = response.headers().clone();
+    let bytes = response
+        .into_body()
+        .collect()
+        .await
+        .expect("response body should collect")
+        .to_bytes()
+        .to_vec();
+    (status, headers, bytes)
 }
 
 fn get(path: &str) -> Request<Body> {
@@ -621,4 +640,148 @@ async fn delete_removes_the_document() {
 
     let (status, _) = send(&app, get(&format!("/v1/documents/{document_id}"))).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn summary_exposes_size_and_latest_job() {
+    let app = test_app(UPLOAD_LIMIT);
+    let document_id = upload(&app, &one_clause_docx()).await;
+
+    let (status, summary) = send(&app, get(&format!("/v1/documents/{document_id}"))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(summary["size_bytes"].as_u64().unwrap_or(0) > 0);
+    assert!(summary["latest_job_id"].is_null());
+    assert!(summary["latest_job_status"].is_null());
+
+    let (status, started) = send(
+        &app,
+        json_request(
+            "POST",
+            &format!("/v1/documents/{document_id}/audit"),
+            json!({}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let job_id = started["job_id"]
+        .as_str()
+        .expect("job_id should be a string")
+        .to_string();
+
+    let (status, summary) = send(&app, get(&format!("/v1/documents/{document_id}"))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(summary["latest_job_id"], job_id);
+    let latest = summary["latest_job_status"].as_str().unwrap_or_default();
+    assert!(
+        matches!(latest, "queued" | "running" | "succeeded"),
+        "unexpected latest job status {latest}"
+    );
+
+    let job = wait_for_job(&app, &job_id).await;
+    assert_eq!(job["status"], "succeeded", "audit failed: {job}");
+
+    let (status, summary) = send(&app, get(&format!("/v1/documents/{document_id}"))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(summary["latest_job_status"], "succeeded");
+}
+
+#[tokio::test]
+async fn export_rejects_unresolved_conflicts() {
+    let app = test_app(UPLOAD_LIMIT);
+    let (document_id, clauses) = audit_and_read(&app, &one_clause_docx()).await;
+    let redlines = findings_with_decision(&clauses[0], "redline");
+    assert!(
+        redlines.len() >= 2,
+        "expected competing redlines, found {}",
+        redlines.len()
+    );
+
+    let (status, _headers, bytes) = send_raw(
+        &app,
+        get(&format!("/v1/documents/{document_id}/export.docx")),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let body: Value = serde_json::from_slice(&bytes).expect("error body should be JSON");
+    assert_eq!(body["error"], "unresolved_conflicts");
+}
+
+#[tokio::test]
+async fn export_rejects_when_no_redline_is_accepted() {
+    let app = test_app(UPLOAD_LIMIT);
+    let (document_id, clauses) = audit_and_read(&app, &one_clause_docx()).await;
+    for finding in findings_with_decision(&clauses[0], "redline") {
+        let (status, body) = send(
+            &app,
+            json_request(
+                "PATCH",
+                &format!("/v1/findings/{}", finding_id(&finding)),
+                json!({ "status": "rejected" }),
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "reject failed: {body}");
+    }
+
+    let (status, _headers, bytes) = send_raw(
+        &app,
+        get(&format!("/v1/documents/{document_id}/export.docx")),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let body: Value = serde_json::from_slice(&bytes).expect("error body should be JSON");
+    assert_eq!(body["error"], "no_accepted_redlines");
+}
+
+#[tokio::test]
+async fn export_returns_a_tracked_change_docx() {
+    let app = test_app(UPLOAD_LIMIT);
+    let (document_id, clauses) = audit_and_read(&app, &one_clause_docx()).await;
+    let redlines = findings_with_decision(&clauses[0], "redline");
+    let finding = redlines.first().expect("expected a redline finding");
+    let replacement = finding["replacement"]
+        .as_str()
+        .expect("a redline carries a replacement")
+        .to_string();
+
+    let (status, body) = send(
+        &app,
+        json_request(
+            "PATCH",
+            &format!("/v1/findings/{}", finding_id(finding)),
+            json!({ "status": "accepted" }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "accept failed: {body}");
+
+    let (status, headers, bytes) = send_raw(
+        &app,
+        get(&format!("/v1/documents/{document_id}/export.docx")),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        headers
+            .get(header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok()),
+        Some("application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+    );
+    assert!(headers
+        .get(header::CONTENT_DISPOSITION)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.contains("contract-redlined.docx")));
+
+    let exported =
+        read_docx(&bytes, &DocxLimits::default()).expect("exported document should be readable");
+    let text = exported
+        .blocks
+        .iter()
+        .map(|block| block.text.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        text.contains(replacement.trim()),
+        "accepted view should show the replacement, got: {text}"
+    );
 }

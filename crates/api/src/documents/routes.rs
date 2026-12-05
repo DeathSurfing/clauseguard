@@ -2,10 +2,15 @@
 
 use axum::{
     extract::{multipart::MultipartError, Multipart, Path, State},
-    http::StatusCode,
+    http::{header, HeaderMap, HeaderValue, StatusCode},
+    response::{IntoResponse, Response},
     Json,
 };
-use clauseguard_docs::{read_docx, segment_clauses, DocxError, DocxLimits, SegmentError};
+use chrono::Utc;
+use clauseguard_docs::{
+    apply_redlines, read_docx, segment_clauses, DocxError, DocxLimits, Redline, RevisionMeta,
+    SegmentError,
+};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -19,7 +24,7 @@ use crate::{
 
 use super::{
     ClauseRecord, DocumentSummary, FindingRecord, FindingStatus, JobRecord, JobStatus, NewDocument,
-    ResolveOutcome,
+    ResolveOutcome, StoredDocument,
 };
 
 #[derive(Debug, Deserialize, Default)]
@@ -239,6 +244,43 @@ pub async fn findings(
         document_id: id,
         clauses,
     }))
+}
+
+/// `GET /v1/documents/{id}/export.docx`: accepted redlines as Word revisions.
+pub async fn export_docx(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+) -> Result<Response, ApiError> {
+    let document = state
+        .documents
+        .document(id)
+        .await
+        .ok_or_else(|| ApiError::not_found(format!("document {id} not found")))?;
+    let redlines = build_redlines(&document)?;
+    let bytes = document.bytes.clone();
+    let meta = RevisionMeta {
+        author: "ClauseGuard".to_string(),
+        date: Utc::now().to_rfc3339(),
+    };
+    let exported = tokio::task::spawn_blocking(move || apply_redlines(&bytes, &redlines, &meta))
+        .await
+        .map_err(|error| ApiError::internal(format!("export task failed: {error}")))?
+        .map_err(map_export_error)?;
+
+    let filename = export_filename(&document.summary.filename);
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static(
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        ),
+    );
+    headers.insert(
+        header::CONTENT_DISPOSITION,
+        HeaderValue::from_str(&format!("attachment; filename=\"{filename}\""))
+            .map_err(|error| ApiError::internal(format!("invalid export filename: {error}")))?,
+    );
+    Ok((headers, exported).into_response())
 }
 
 pub async fn update_finding(
@@ -467,4 +509,93 @@ fn multipart_error(error: MultipartError) -> ApiError {
     } else {
         ApiError::bad_request(format!("invalid multipart body: {error}"))
     }
+}
+
+fn build_redlines(document: &StoredDocument) -> Result<Vec<Redline>, ApiError> {
+    if !document.audited {
+        return Err(ApiError::conflict(
+            "audit_required",
+            "run an audit before exporting",
+        ));
+    }
+
+    let mut redlines = Vec::new();
+    for clause in &document.clauses {
+        let candidates: Vec<&FindingRecord> = document
+            .findings
+            .iter()
+            .filter(|finding| {
+                finding.clause_id == clause.id
+                    && finding.decision == "redline"
+                    && finding.status != FindingStatus::Rejected
+            })
+            .collect();
+        if candidates.len() > 1 {
+            return Err(ApiError::conflict(
+                "unresolved_conflicts",
+                format!(
+                    "clause {} has {} competing redlines; accept one and reject the others",
+                    clause.ordinal + 1,
+                    candidates.len()
+                ),
+            ));
+        }
+        let Some(finding) = candidates.first() else {
+            continue;
+        };
+        let replacement = match finding.status {
+            FindingStatus::Accepted => finding.replacement.clone(),
+            FindingStatus::Edited => finding.edited_replacement.clone(),
+            _ => None,
+        };
+        if let Some(replacement) = replacement {
+            redlines.push(Redline {
+                ordinal: clause.ordinal,
+                heading_anchors: clause.heading_anchors.clone(),
+                body_anchors: clause.body_anchors.clone(),
+                replacement,
+            });
+        }
+    }
+
+    if redlines.is_empty() {
+        return Err(ApiError::conflict(
+            "no_accepted_redlines",
+            "accept at least one redline before exporting",
+        ));
+    }
+    Ok(redlines)
+}
+
+fn map_export_error(error: DocxError) -> ApiError {
+    match &error {
+        DocxError::AnchorNotFound { .. } | DocxError::RevisionConflict { .. } => {
+            ApiError::conflict("export_conflict", error.to_string())
+        }
+        _ => ApiError::internal(format!("DOCX export failed: {error}")),
+    }
+}
+
+fn export_filename(original: &str) -> String {
+    let stem = std::path::Path::new(original)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or("contract");
+    let sanitized: String = stem
+        .chars()
+        .map(|character| {
+            if character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | '.') {
+                character
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let sanitized = sanitized.trim_matches('_');
+    let stem = if sanitized.is_empty() {
+        "contract"
+    } else {
+        sanitized
+    };
+    format!("{stem}-redlined.docx")
 }

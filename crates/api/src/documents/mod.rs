@@ -67,6 +67,9 @@ pub struct DocumentSummary {
     pub status: DocumentStatus,
     pub blocks: usize,
     pub clauses: usize,
+    pub size_bytes: u64,
+    pub latest_job_id: Option<Uuid>,
+    pub latest_job_status: Option<JobStatus>,
     pub created_at: String,
 }
 

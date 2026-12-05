@@ -71,6 +71,10 @@ pub fn build_app(state: AppState) -> Router {
             get(documents::routes::findings),
         )
         .route("/v1/jobs/{id}", get(documents::routes::job))
+        .route(
+            "/v1/documents/{id}/export.docx",
+            get(documents::routes::export_docx),
+        )
         .merge(json_routes)
         .merge(upload_routes)
         .with_state(state)
