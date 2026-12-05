@@ -61,6 +61,7 @@ function makeClauses(
     headingAnchors: seed.headingAnchors ?? [],
     text: seed.text,
     charCount: seed.text.length,
+    pdf: null,
   }));
 }
 

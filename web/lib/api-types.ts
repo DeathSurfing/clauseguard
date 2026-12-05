@@ -1,4 +1,10 @@
-import type { Citation, Decision, Language, Risk } from "./types";
+import type {
+  Citation,
+  Decision,
+  DocumentKind,
+  Language,
+  Risk,
+} from "./types";
 
 /** Raw DTOs from the Rust API. Keep this file snake_case and transport-only. */
 
@@ -45,12 +51,26 @@ export interface ApiStartAudit {
   total: number;
 }
 
+export interface ApiPdfRect {
+  page: number;
+  left: number;
+  bottom: number;
+  right: number;
+  top: number;
+}
+
+export interface ApiPdfAnchor {
+  rects: ApiPdfRect[];
+}
+
 export interface ApiClause {
   id: string;
   ordinal: number;
   heading_anchors: string[];
   body_anchors: string[];
   text: string;
+  /** Present on PDF clauses only. */
+  pdf?: ApiPdfAnchor | null;
 }
 
 export interface ApiFinding {
@@ -80,6 +100,7 @@ export interface ApiClauseFindings {
 
 export interface ApiAnalyzeDocument {
   sha256: string;
+  kind: DocumentKind;
   language: Language;
   blocks: number;
   clauses: number;

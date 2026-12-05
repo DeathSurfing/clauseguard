@@ -5,7 +5,7 @@ import { useEffect, useId, useState } from "react";
 
 import { exportDocument, USE_MOCK } from "@/lib/api";
 import { hasUnresolvedConflict, type ReviewSummary } from "@/lib/review";
-import type { ReviewPayload } from "@/lib/types";
+import type { DocumentKind, ReviewPayload } from "@/lib/types";
 import { cn, plural } from "@/lib/utils";
 
 import { Button } from "../ui/button";
@@ -43,11 +43,12 @@ function Stat({
   );
 }
 
-function redlineFilename(filename: string): string {
-  const stem = filename.toLowerCase().endsWith(".docx")
-    ? filename.slice(0, -5)
+function redlineFilename(filename: string, kind: DocumentKind): string {
+  const extension = kind === "pdf" ? ".pdf" : ".docx";
+  const stem = filename.toLowerCase().endsWith(extension)
+    ? filename.slice(0, -extension.length)
     : filename;
-  return `${stem}-redline.docx`;
+  return `${stem}-redline${extension}`;
 }
 
 export function ExportDialog({
@@ -61,6 +62,7 @@ export function ExportDialog({
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const disclaimerId = useId();
+  const kind = payload.document.kind;
   const blocked = summary.conflictCount > 0;
   const hasRedline = summary.acceptedRedlines > 0;
   const conflicts = payload.groups.filter(hasUnresolvedConflict);
@@ -91,7 +93,7 @@ export function ExportDialog({
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
-      anchor.download = redlineFilename(payload.document.filename);
+      anchor.download = redlineFilename(payload.document.filename, kind);
       anchor.click();
       anchor.remove();
       setTimeout(() => URL.revokeObjectURL(url), 0);
@@ -130,7 +132,11 @@ export function ExportDialog({
             ) : (
               <Download aria-hidden className="size-4" />
             )}
-            {exporting ? "Exporting…" : "Download .docx"}
+            {exporting
+              ? "Exporting…"
+              : kind === "pdf"
+                ? "Download .pdf"
+                : "Download .docx"}
           </Button>
         </>
       }
@@ -204,8 +210,9 @@ export function ExportDialog({
         </label>
 
         <p className="text-[11px] leading-relaxed text-muted">
-          The DOCX marks accepted redlines as native tracked changes authored
-          by ClauseGuard. Escalated clauses stay unedited.
+          {kind === "pdf"
+            ? "The PDF highlights accepted redlines on the original pages without rewriting their text. Escalated clauses stay unmarked."
+            : "The DOCX marks accepted redlines as native tracked changes authored by ClauseGuard. Escalated clauses stay unedited."}
         </p>
 
         {error ? (

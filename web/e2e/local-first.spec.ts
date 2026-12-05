@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 const fixture = path.join(__dirname, "fixtures", "contract.docx");
+const pdfFixture = path.join(__dirname, "fixtures", "contract.pdf");
 
 function collectErrors(page: Page): string[] {
   const errors: string[] = [];
@@ -36,7 +37,7 @@ test("rejects an unsupported upload before calling the API", async ({ page }) =>
     buffer: Buffer.from("not a contract"),
   });
   await expect(
-    page.getByText("Only .docx files are analyzed in live mode"),
+    page.getByText("Only .docx and .pdf files are supported"),
   ).toBeVisible();
 });
 
@@ -124,6 +125,67 @@ test("upload, analyze, decide, reload, export", async ({ page }) => {
   await expect(page.getByText("No contracts yet")).toBeVisible();
   await page.reload();
   await expect(page.getByText("No contracts yet")).toBeVisible();
+
+  expect(errors).toEqual([]);
+});
+
+test("upload, review, and export a PDF with highlighted redlines", async ({
+  page,
+}) => {
+  const errors = collectErrors(page);
+
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Contracts" })).toBeVisible();
+  await upload(page, pdfFixture);
+  await expect(page).toHaveURL(/\/documents\/[^/]+\/review/, {
+    timeout: 60_000,
+  });
+  await expect(page.getByText(/^\d+ accepted redlines$/)).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect(page.getByText("1. LIABILITY").first()).toBeVisible();
+  await expect(page.getByText("2. PAYMENT").first()).toBeVisible();
+  await expect(page.getByTitle("Original PDF")).toBeVisible();
+
+  const clauseButtons = page
+    .getByRole("navigation", { name: "Clauses" })
+    .getByRole("button");
+  const clauseCount = await clauseButtons.count();
+  for (let index = 0; index < clauseCount; index += 1) {
+    await clauseButtons.nth(index).click();
+    const choose = page.getByRole("radio", {
+      name: /Choose this replacement/i,
+    });
+    if ((await choose.count()) > 0) {
+      await choose.first().check();
+      await page
+        .getByRole("button", { name: /Apply selected replacement/i })
+        .click();
+      await expect(
+        page.getByRole("button", { name: /Apply selected replacement/i }),
+      ).toBeHidden();
+    }
+  }
+
+  await expect(
+    page.getByRole("button", { name: /Export redline/i }),
+  ).toBeEnabled();
+
+  await page.getByRole("button", { name: /Export redline/i }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  await page.getByRole("checkbox").check();
+
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: /Download \.pdf/i }).click();
+  const download = await downloadPromise;
+  const file = await download.path();
+  expect(file).toBeTruthy();
+  const bytes = await readFile(file as string);
+  expect(bytes.subarray(0, 5).toString("latin1")).toBe("%PDF-");
+  expect(bytes.length).toBeGreaterThan(500);
+  expect(bytes.includes(Buffer.from("/Highlight"))).toBe(true);
+  expect(download.suggestedFilename()).toMatch(/-redline\.pdf$/);
 
   expect(errors).toEqual([]);
 });

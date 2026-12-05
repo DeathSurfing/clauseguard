@@ -18,6 +18,20 @@ export const LANGUAGE_LABELS: Record<Language, string> = {
 
 export type DocumentKind = "docx" | "pdf";
 
+/** One clause rectangle on a PDF page. Coordinates are PDF points, page is 0-based. */
+export interface PdfRect {
+  page: number;
+  left: number;
+  bottom: number;
+  right: number;
+  top: number;
+}
+
+/** The page rectangles that locate a PDF clause in the original file. */
+export interface PdfAnchor {
+  rects: PdfRect[];
+}
+
 export type DocumentStatus =
   | "uploading"
   | "extracting"
@@ -76,6 +90,8 @@ export interface Clause {
   text: string;
   language: Language;
   charCount: number;
+  /** Page rectangles for a PDF clause; null for DOCX. */
+  pdf: PdfAnchor | null;
 }
 
 export type Decision = "accept" | "redline" | "escalate";

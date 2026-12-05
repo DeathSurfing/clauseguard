@@ -26,6 +26,7 @@ export function ClauseCard({ group, onOpenFindings }: ClauseCardProps) {
   const open = group.findings.filter(
     (finding) => finding.status === "open",
   ).length;
+  const page = group.clause.pdf?.rects[0]?.page;
 
   return (
     <Card>
@@ -38,8 +39,10 @@ export function ClauseCard({ group, onOpenFindings }: ClauseCardProps) {
             {group.clause.title ?? `Clause ${group.clause.ordinal}`}
           </h2>
           <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[10px] text-muted">
-            <span>{group.clause.anchorStart}</span>
-            {group.clause.bodyAnchors.length > 1 ? (
+            <span>
+              {page === undefined ? group.clause.anchorStart : `Page ${page + 1}`}
+            </span>
+            {page === undefined && group.clause.bodyAnchors.length > 1 ? (
               <span>+{group.clause.bodyAnchors.length - 1} more paragraph</span>
             ) : null}
             <span>· {group.clause.charCount.toLocaleString()} characters</span>

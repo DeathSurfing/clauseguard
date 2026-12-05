@@ -19,11 +19,7 @@ const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 
 function validate(file: File): string | null {
   const name = file.name.toLowerCase();
-  if (!USE_MOCK) {
-    if (!name.endsWith(".docx")) {
-      return "Only .docx files are analyzed in live mode.";
-    }
-  } else if (!name.endsWith(".docx") && !name.endsWith(".pdf")) {
+  if (!name.endsWith(".docx") && !name.endsWith(".pdf")) {
     return "Only .docx and .pdf files are supported. Scanned PDFs are rejected in v1.";
   }
   if (file.size > MAX_UPLOAD_BYTES) {
@@ -109,7 +105,9 @@ export function UploadDropzone() {
         >
           <Upload aria-hidden className="size-6 text-muted" />
           <p className="text-sm font-medium">Drop a contract here</p>
-          <p className="text-xs text-muted">DOCX or PDF · max 25 MB</p>
+          <p className="text-xs text-muted">
+            DOCX or PDF · max 25 MB · text-based PDFs only
+          </p>
           <Button
             size="sm"
             onClick={() => inputRef.current?.click()}

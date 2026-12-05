@@ -49,8 +49,8 @@ export async function listDocuments(): Promise<Document[]> {
 }
 
 /**
- * Analyze a DOCX and keep the result in this browser: the original bytes, the
- * playbook snapshot, the clauses and findings, and a succeeded job record.
+ * Analyze a DOCX or PDF and keep the result in this browser: the original
+ * bytes, the playbook snapshot, the clauses and findings, and a succeeded job.
  */
 export async function uploadDocument(file: File): Promise<Document> {
   if (USE_MOCK) return mockUploadDocument(file);
@@ -71,7 +71,7 @@ export async function uploadDocument(file: File): Promise<Document> {
   const record: LocalDocumentRecord = {
     id,
     filename: file.name,
-    kind: "docx",
+    kind: mapped.kind,
     sizeBytes: file.size,
     sha256: mapped.sha256,
     language: mapped.language,
@@ -160,7 +160,7 @@ export async function getPlaybook(): Promise<Playbook> {
   }
 }
 
-/** Export the stored bytes and accepted redlines as native tracked changes. */
+/** Export the stored bytes and accepted redlines to the matching endpoint. */
 export async function exportDocument(documentId: string): Promise<Blob> {
   if (USE_MOCK) {
     throw new ApiError("unsupported", "Mock mode has no binary export.");

@@ -12,6 +12,7 @@ import type {
   Clause,
   ClauseGroup,
   Document,
+  DocumentKind,
   DocumentStatus,
   Finding,
   Language,
@@ -93,6 +94,7 @@ export function mapClause(
     text: raw.text,
     language,
     charCount: raw.text.length,
+    pdf: raw.pdf ?? null,
   };
 }
 
@@ -144,6 +146,7 @@ interface AnalysisMapping {
   groups: ClauseGroup[];
   clauseCount: number;
   sha256: string;
+  kind: DocumentKind;
   language: Language;
   model: string;
 }
@@ -164,6 +167,7 @@ export function mapAnalyze(
     })),
     clauseCount: raw.document.clauses,
     sha256: raw.document.sha256,
+    kind: raw.document.kind,
     language: raw.document.language,
     model: raw.document.model,
   };

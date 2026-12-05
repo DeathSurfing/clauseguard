@@ -13,6 +13,7 @@ import type {
   Finding,
   FindingPatch,
   Language,
+  PdfRect,
   Playbook,
   ReviewPayload,
 } from "./types";
@@ -30,19 +31,20 @@ const META = "meta";
 const PLAYBOOK_KEY = "playbook";
 const DOCX_MIME =
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const PDF_MIME = "application/pdf";
 
 /** One analyzed contract, exactly as it is stored for this browser. */
 export interface LocalDocumentRecord {
   /** Client UUID; also the id of the synthetic succeeded job. */
   id: string;
   filename: string;
-  kind: "docx";
+  kind: "docx" | "pdf";
   sizeBytes: number;
   sha256: string;
   language: Language;
   createdAt: string;
   updatedAt: string;
-  /** Original DOCX bytes, replayed to the stateless export endpoint. */
+  /** Original DOCX or PDF bytes, replayed to the stateless export endpoint. */
   bytes: ArrayBuffer;
   model: string;
   /** Playbook snapshot at analysis time. */
@@ -65,6 +67,15 @@ interface ExportRedline {
   heading_anchors: string[];
   body_anchors: string[];
   replacement: string;
+}
+
+/** One page's highlights for an accepted redline, as `/v1/export.pdf` reads. */
+interface ExportAnnotation {
+  page: number;
+  rects: Omit<PdfRect, "page">[];
+  title: string;
+  replacement: string;
+  rule_id: string;
 }
 
 function requireIndexedDb(): void {
@@ -329,28 +340,78 @@ function exportRedlines(groups: ClauseGroup[]): ExportRedline[] {
 }
 
 /**
+ * Turn accepted PDF redlines into page annotations. One clause can cover rects
+ * on several pages, so its rectangles are grouped by page first.
+ */
+function exportAnnotations(groups: ClauseGroup[]): ExportAnnotation[] {
+  const annotations: ExportAnnotation[] = [];
+  for (const group of groups) {
+    const applied = group.findings.find(
+      (finding) =>
+        finding.decision === "redline" && isAppliedStatus(finding.status),
+    );
+    if (!applied) continue;
+    const replacement = effectiveReplacement(applied);
+    if (!replacement) continue;
+
+    const byPage = new Map<number, Omit<PdfRect, "page">[]>();
+    for (const rect of group.clause.pdf?.rects ?? []) {
+      const rects = byPage.get(rect.page) ?? [];
+      rects.push({
+        left: rect.left,
+        bottom: rect.bottom,
+        right: rect.right,
+        top: rect.top,
+      });
+      byPage.set(rect.page, rects);
+    }
+    for (const [page, rects] of byPage) {
+      annotations.push({
+        page,
+        rects,
+        title: applied.ruleTitle,
+        replacement,
+        rule_id: applied.ruleId,
+      });
+    }
+  }
+  return annotations;
+}
+
+function noAcceptedRedlines(): ApiError {
+  return new ApiError(
+    "no_accepted_redlines",
+    "Accept or edit at least one redline before exporting.",
+  );
+}
+
+/**
  * Send the stored bytes and the accepted redlines to the stateless export
- * endpoint, and return the tracked-change DOCX.
+ * endpoint. DOCX returns native tracked changes; PDF returns the original pages
+ * with the accepted redlines highlighted.
  */
 export async function exportLocalDocument(documentId: string): Promise<Blob> {
   requireIndexedDb();
   const record = await getLocalDocument(documentId);
   if (!record) throw missingDocument();
 
-  const redlines = exportRedlines(record.groups);
-  if (redlines.length === 0) {
-    throw new ApiError(
-      "no_accepted_redlines",
-      "Accept or edit at least one redline before exporting.",
-    );
-  }
-
   const body = new FormData();
+  const mime = record.kind === "pdf" ? PDF_MIME : DOCX_MIME;
   body.append(
     "file",
-    new Blob([record.bytes], { type: DOCX_MIME }),
+    new Blob([record.bytes], { type: mime }),
     record.filename,
   );
+
+  if (record.kind === "pdf") {
+    const annotations = exportAnnotations(record.groups);
+    if (annotations.length === 0) throw noAcceptedRedlines();
+    body.append("annotations", JSON.stringify(annotations));
+    return requestBlob("/export.pdf", { method: "POST", body });
+  }
+
+  const redlines = exportRedlines(record.groups);
+  if (redlines.length === 0) throw noAcceptedRedlines();
   body.append("redlines", JSON.stringify(redlines));
   return requestBlob("/export.docx", { method: "POST", body });
 }

@@ -1,3 +1,4 @@
-# PDFs are binary. Malformed line-ending normalization would invalidate the
-# xref offsets in a committed fixture.
+# PDF and DOCX files are binary. Line-ending normalization would corrupt the
+# xref offsets in the committed PDF fixture and the OOXML zip containers.
 *.pdf -text
+*.docx -text

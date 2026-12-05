@@ -40,6 +40,7 @@ import { ClauseCard } from "./clause-card";
 import { ClauseOutline } from "./clause-outline";
 import { ExportDialog } from "./export-dialog";
 import { FindingPanel } from "./finding-panel";
+import { PdfPreview } from "./pdf-preview";
 
 type MobileTab = "outline" | "clause" | "findings";
 
@@ -457,7 +458,9 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
               Export redline
             </Button>
             <p className="text-[11px] text-muted">
-              DOCX with native tracked changes
+              {payload.document.kind === "pdf"
+                ? "PDF with highlighted redlines"
+                : "DOCX with native tracked changes"}
             </p>
           </div>
         </div>
@@ -509,6 +512,9 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
           aria-label="Clause"
           className={cn(mobileTab !== "clause" && "hidden xl:block")}
         >
+          {payload.document.kind === "pdf" ? (
+            <PdfPreview documentId={payload.document.id} />
+          ) : null}
           {activeGroup ? (
             <ClauseCard
               group={activeGroup}
