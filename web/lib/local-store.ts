@@ -196,6 +196,7 @@ function reviewPayload(record: LocalDocumentRecord): ReviewPayload {
   return {
     document: toLocalDocument(record),
     job: record.job,
+    model: record.model,
     playbook: {
       version: record.playbook.version,
       jurisdiction: record.playbook.jurisdiction,

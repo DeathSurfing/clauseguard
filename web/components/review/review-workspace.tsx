@@ -429,6 +429,14 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
             <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
               <span>{LANGUAGE_LABELS[payload.document.language]}</span>
               <span aria-hidden>·</span>
+              <span>
+                {payload.model === "laya-rl-agent"
+                  ? "Laya base"
+                  : payload.model === "fake-inference"
+                    ? "Fake model"
+                    : payload.model}
+              </span>
+              <span aria-hidden>·</span>
               <span>Playbook v{payload.playbook.version}</span>
               <span aria-hidden>·</span>
               <span>{plural(summary.clauseCount, "clause")}</span>

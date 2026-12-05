@@ -406,6 +406,7 @@ const store: MockStore = {
       {
         document: vendorDocument,
         job: vendorJob,
+        model: "fake-inference",
         playbook: PLAYBOOK_REF,
         rules: MOCK_PLAYBOOK.rules,
         groups: buildGroups(vendorClauses, vendorFindings),
@@ -416,6 +417,7 @@ const store: MockStore = {
       {
         document: employmentDocument,
         job: employmentJob,
+        model: "fake-inference",
         playbook: PLAYBOOK_REF,
         rules: MOCK_PLAYBOOK.rules,
         groups: buildGroups(employmentClauses, employmentFindings),
@@ -616,6 +618,7 @@ export async function mockUploadDocument(file: File): Promise<Document> {
     ...clone,
     document,
     job,
+    model: "fake-inference",
     groups: clone.groups.map((group) => ({
       ...group,
       clause: { ...group.clause, documentId },

@@ -1,5 +1,9 @@
 import { defineConfig } from "@playwright/test";
 
+/**
+ * The suite runs against a dedicated fake-model API and its own web server, so
+ * a real-model demo on :8080/:3000 never changes the test outcome.
+ */
 export default defineConfig({
   testDir: "./e2e",
   fullyParallel: false,
@@ -8,7 +12,7 @@ export default defineConfig({
   expect: { timeout: 30_000 },
   reporter: [["list"]],
   use: {
-    baseURL: "http://localhost:3000",
+    baseURL: "http://localhost:3100",
     channel: "chrome",
     headless: true,
     trace: "retain-on-failure",
@@ -17,22 +21,25 @@ export default defineConfig({
     {
       command: "cargo run -p clauseguard-runner",
       cwd: "..",
-      url: "http://127.0.0.1:8080/health",
-      reuseExistingServer: true,
+      url: "http://127.0.0.1:18080/health",
+      reuseExistingServer: false,
       timeout: 180_000,
       env: {
-        BIND_ADDR: "127.0.0.1:8080",
+        BIND_ADDR: "127.0.0.1:18080",
         MODEL_BACKEND: "fake",
         MODEL_REQUIRED: "false",
         RUST_LOG: "warn",
       },
     },
     {
-      command: "npm run dev -- --port 3000",
-      url: "http://localhost:3000",
-      reuseExistingServer: true,
+      command: "npm run dev -- --port 3100",
+      url: "http://localhost:3100",
+      reuseExistingServer: false,
       timeout: 120_000,
-      env: { NEXT_PUBLIC_USE_MOCK: "false" },
+      env: {
+        NEXT_PUBLIC_USE_MOCK: "false",
+        API_ORIGIN: "http://127.0.0.1:18080",
+      },
     },
   ],
 });

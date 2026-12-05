@@ -217,6 +217,8 @@ export interface ClauseGroup {
 export interface ReviewPayload {
   document: Document;
   job: AuditJob | null;
+  /** The inference backend that produced these findings. */
+  model: string;
   playbook: PlaybookRef;
   /** The rules referenced by this document's findings. */
   rules: Rule[];

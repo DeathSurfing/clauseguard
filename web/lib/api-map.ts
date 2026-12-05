@@ -3,7 +3,6 @@ import type {
   ApiClause,
   ApiDocumentSummary,
   ApiFinding,
-  ApiFindingsResponse,
   ApiJob,
   ApiPlaybook,
 } from "./api-types";
@@ -17,7 +16,6 @@ import type {
   Finding,
   Language,
   Playbook,
-  ReviewPayload,
 } from "./types";
 
 export function mapDocument(
@@ -173,31 +171,3 @@ export function mapAnalyze(
   };
 }
 
-export function mapReview(
-  raw: ApiFindingsResponse,
-  document: Document,
-  job: AuditJob | null,
-  playbook: Playbook,
-): ReviewPayload {
-  const groups = raw.clauses.map((entry) => ({
-    clause: mapClause(entry.clause, document.id, document.language),
-    findings: entry.findings.map((finding) =>
-      mapFinding(finding, job?.id ?? ""),
-    ),
-  }));
-  const ruleIds = new Set(
-    groups.flatMap((group) => group.findings.map((finding) => finding.ruleId)),
-  );
-
-  return {
-    document,
-    job,
-    playbook: {
-      version: playbook.version,
-      jurisdiction: playbook.jurisdiction,
-      disclaimer: playbook.disclaimer,
-    },
-    rules: playbook.rules.filter((rule) => ruleIds.has(rule.id)),
-    groups,
-  };
-}
