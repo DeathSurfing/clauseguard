@@ -84,7 +84,7 @@ export function UploadDropzone() {
     const firefox = /firefox/i.test(navigator.userAgent);
     setBrowserHint(
       firefox
-        ? "Firefox has WebGPU behind a flag. Enable dom.webgpu.enabled in about:config, or use Chrome or Edge. This browser will use the server."
+        ? "Firefox's WebGPU is experimental and may fail on this model. Use Chrome or Edge for on-device analysis."
         : "On-device analysis needs WebGPU. Use Chrome or Edge. This browser will use the server.",
     );
   }, []);

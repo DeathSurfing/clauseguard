@@ -9,16 +9,18 @@ RUN npm ci
 FROM node:22-alpine AS builder
 WORKDIR /app
 ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
-COPY --from=deps /app/node_modules ./node_modules
-COPY . .
 
-# The browser downloads the int4 model from this origin, not Hugging Face.
+# Download the browser model before copying the source, so a code change does
+# not invalidate the 646 MB model layer on every deploy.
 RUN apk add --no-cache ca-certificates curl \
     && mkdir -p public/models/fp16 \
     && curl -fsSL \
         "https://huggingface.co/DeathSurfing/clauseguard-laya-base-onnx/resolve/main/fp16/model.onnx" \
         -o public/models/fp16/model.onnx \
     && test -s public/models/fp16/model.onnx
+
+COPY --from=deps /app/node_modules ./node_modules
+COPY . .
 
 # NEXT_PUBLIC_* values and the rewrite origin are compiled into the build.
 ARG NEXT_PUBLIC_USE_MOCK=false

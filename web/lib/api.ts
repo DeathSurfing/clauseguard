@@ -221,9 +221,11 @@ export async function uploadDocument(
   const playbook = await loadPlaybook(options.signal);
   if (options.signal?.aborted) throw cancelledError();
 
+  let preparedRows: number | null = null;
   if (LOCAL_INFERENCE_ENABLED && supportsLocalInference()) {
     try {
       const prepared = await prepareLocal(file, options.signal);
+      preparedRows = prepared.batch.count;
       const clauses = prepared.document.clauses;
       options.onProgress?.({
         phase: "download",
@@ -304,8 +306,13 @@ export async function uploadDocument(
         throw cancelledError();
       }
       options.onFallback?.(localFailureReason(error));
-      // WebGPU, the model download, or the decode failed. The server path
-      // below is the fallback and reports its own progress.
+      if (preparedRows !== null && preparedRows > 512) {
+        throw new ApiError(
+          "local_failed_large",
+          "On-device analysis failed in this browser. This contract is too large for the server fallback. Open it in Chrome or Edge.",
+        );
+      }
+      // Small documents can still use the server path below.
     }
   }
 
