@@ -1,0 +1,100 @@
+# Deploying ClauseGuard
+
+Production runs as one Docker Compose stack on Dokploy:
+
+| Service | Role | Exposure |
+| --- | --- | --- |
+| `web` | Next.js standalone server, rewrites `/backend/*` to the API | public, port 3000 |
+| `runner` | Rust API, Laya ONNX inference, DOCX/PDF export | internal, port 8080 |
+| `model-init` | Downloads the ONNX checkpoint into the shared volume once | none |
+
+The browser keeps contracts and decisions in IndexedDB. The server keeps no
+document state. Analysis runs as a short-lived job so an HTTP proxy never holds
+a multi-minute model call open.
+
+## Dokploy settings
+
+- Project: `ClauseGuard`
+- Compose service: `web`
+- Repository: `DeathSurfing/clauseguard`
+- Branch: the branch you deploy
+- Compose path: `./docker-compose.dokploy.yml`
+- Domain: `redline.lexcontra.com`, service `web`, container port `3000`,
+  HTTPS with Let's Encrypt
+
+Environment (Compose reads these through `${...}` defaults):
+
+```text
+ENGINE_THREADS=4
+MODEL_LABEL=Laya base (not legal-tuned)
+MODEL_REPO=DeathSurfing/clauseguard-laya-base-onnx
+RUST_LOG=info
+```
+
+The model repository is public. `model-init` downloads `model.onnx`,
+`model.onnx.data`, `rl_agent_config.json`, and the tokenizer into the
+`models` volume, then exits. `runner` starts only after that finishes.
+
+## First deploy
+
+```bash
+git push origin <branch>
+```
+
+Then deploy the compose service in Dokploy. The first build compiles the Rust
+API and downloads Linux Pdfium; later deploys reuse the cache.
+
+Check the stack:
+
+```bash
+curl -fsS https://redline.lexcontra.com/
+curl -fsS https://redline.lexcontra.com/backend/v1/health
+```
+
+`model_loaded` must be `true` and `pdfium` must be present in the runner log.
+
+## Upload a contract
+
+The browser starts a job and polls it. To exercise the same path without the
+UI:
+
+```bash
+curl -fsS -X POST https://redline.lexcontra.com/backend/v1/analyze/jobs \
+  -F "file=@contract.docx;filename=contract.docx"
+# {"job_id":"..."}
+
+curl -fsS https://redline.lexcontra.com/backend/v1/analyze/jobs/<job_id>
+```
+
+Poll until `status` is `succeeded`; `result` is the analyze response. A 429
+with code `analysis_busy` means another analysis is running.
+
+## Swap in the legal checkpoint
+
+1. Export the new Laya-format checkpoint to ONNX with
+   `laya-rust/tools/export_onnx.py`.
+2. Upload the export to a Hugging Face model repo (public, or add a token).
+3. Set `MODEL_REPO` to that repo, `MODEL_LABEL` to its display name, and
+   `MODEL_CHECKPOINT` to `multilingual`, `english`, or `typed-decisions`.
+4. Change the volume name (for example `models_v2`) or remove the old volume,
+   otherwise `model-init` keeps the previous files.
+5. Deploy.
+
+The UI reads `model` from the analyze response, so the new label appears
+without a code change.
+
+## Timeouts
+
+The Next rewrite proxy defaults to 30s. `next.config.ts` raises it as a
+backstop, but the web client does not rely on it: `POST /v1/analyze/jobs`
+returns in under a second and every poll is short. This keeps analysis under
+Cloudflare's 100s origin limit even when the model takes minutes.
+
+## Local production check
+
+```bash
+docker compose -f docker-compose.dokploy.yml up --build
+```
+
+The local compose file mounts `./models` instead and is intended for
+development.

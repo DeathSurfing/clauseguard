@@ -1,0 +1,92 @@
+# Production compose for Dokploy. The browser stores contracts and decisions;
+# these services are stateless apart from the model volume.
+services:
+  # Downloads the ONNX checkpoint once into the shared volume. Re-running is a
+  # no-op when the files are already present.
+  model-init:
+    image: curlimages/curl:8.10.1
+    environment:
+      MODEL_REPO: ${MODEL_REPO:-DeathSurfing/clauseguard-laya-base-onnx}
+    volumes:
+      - models:/models
+    command:
+      - sh
+      - -c
+      - |
+        set -eu
+        dest=/models/clauseguard-laya-indic
+        base="https://huggingface.co/$${MODEL_REPO}/resolve/main"
+        if [ -s "$$dest/model.onnx" ] \
+          && [ -s "$$dest/model.onnx.data" ] \
+          && [ -s "$$dest/tokenizer/tokenizer.json" ]; then
+          echo "model already present"
+          exit 0
+        fi
+        mkdir -p "$$dest/tokenizer"
+        for file in model.onnx rl_agent_config.json tokenizer/tokenizer.json tokenizer/tokenizer_config.json; do
+          echo "downloading $$file"
+          curl -fL --retry 5 --retry-delay 5 -C - -o "$$dest/$$file" "$$base/$$file"
+        done
+        # The external-data sidecar is the large file; download it last so a
+        # partial run cannot look complete.
+        echo "downloading model.onnx.data"
+        curl -fL --retry 5 --retry-delay 5 -C - -o "$$dest/model.onnx.data" "$$base/model.onnx.data"
+        test -s "$$dest/model.onnx.data"
+        echo "model ready"
+    restart: "no"
+
+  runner:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: clauseguard/runner:latest
+    environment:
+      BIND_ADDR: 0.0.0.0:8080
+      MODEL_DIR: /models/clauseguard-laya-indic
+      MODEL_LABEL: ${MODEL_LABEL:-Laya base (not legal-tuned)}
+      MODEL_CHECKPOINT: ${MODEL_CHECKPOINT:-multilingual}
+      PLAYBOOK_PATH: /app/playbooks/indic_legal.yaml
+      MODEL_REQUIRED: "true"
+      DEVICE: cpu
+      ENGINE_THREADS: ${ENGINE_THREADS:-4}
+      MAX_CLAUSES: ${MAX_CLAUSES:-200}
+      MAX_CLAUSE_CHARS: ${MAX_CLAUSE_CHARS:-12000}
+      PDFIUM_LIBRARY_PATH: /usr/local/lib/pdfium/lib/libpdfium.so
+      RUST_LOG: ${RUST_LOG:-info}
+    volumes:
+      - models:/models:ro
+    expose:
+      - "8080"
+    depends_on:
+      model-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_USE_MOCK: "false"
+        API_ORIGIN: http://runner:8080
+    image: clauseguard/web:latest
+    environment:
+      API_ORIGIN: http://runner:8080
+      NEXT_PUBLIC_USE_MOCK: "false"
+      NEXT_TELEMETRY_DISABLED: "1"
+    expose:
+      - "3000"
+    depends_on:
+      runner:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - default
+      - dokploy-network
+
+networks:
+  dokploy-network:
+    external: true
+
+volumes:
+  models:
