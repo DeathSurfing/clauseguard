@@ -5,6 +5,7 @@ pub mod config;
 pub mod documents;
 pub mod extract;
 pub mod inference;
+pub mod jobs;
 pub mod playbook;
 pub mod segment;
 pub mod state;
@@ -26,6 +27,7 @@ use crate::{
     config::{Config, InferenceBackend},
     documents::DocumentStore,
     inference::{FakeInference, Inference, LayaInference},
+    jobs::JobStore,
     playbook::Playbook,
     state::AppState,
 };
@@ -64,6 +66,11 @@ pub fn build_app(state: AppState) -> Router {
     // Stateless calls carry the DOCX or PDF in the body on every request, so
     // they need the upload limit and write nothing to the store.
     let stateless_routes = Router::new()
+        .route("/v1/analyze/jobs", post(analyze::analyze_start))
+        .route(
+            "/v1/analyze/jobs/{job_id}",
+            get(analyze::analyze_job).delete(analyze::analyze_cancel),
+        )
         .route("/v1/analyze", post(analyze::analyze))
         .route("/v1/export.docx", post(analyze::export_docx))
         .route("/v1/export.pdf", post(analyze::export_pdf))
@@ -146,6 +153,8 @@ pub async fn run() -> Result<()> {
         questions: Arc::new(questions),
         config: Arc::new(config),
         documents: Arc::new(DocumentStore::new()),
+        jobs: Arc::new(JobStore::new()),
+        analysis_slots: Arc::new(tokio::sync::Semaphore::new(1)),
         pdfium,
         model_error,
         started: Instant::now(),

@@ -67,6 +67,8 @@ fn test_app(pdfium: Arc<Pdfium>) -> Router {
         questions: Arc::new(questions),
         config: Arc::new(config()),
         documents: Arc::new(DocumentStore::new()),
+        jobs: Arc::new(clauseguard_runner::jobs::JobStore::new()),
+        analysis_slots: Arc::new(tokio::sync::Semaphore::new(1)),
         pdfium: Some(pdfium),
         model_error: None,
         started: Instant::now(),

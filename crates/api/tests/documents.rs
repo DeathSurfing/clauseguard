@@ -61,6 +61,8 @@ fn state(inference: Option<Arc<dyn Inference>>, max_upload_bytes: usize) -> AppS
         questions: Arc::new(questions),
         config: Arc::new(config(max_upload_bytes)),
         documents: Arc::new(DocumentStore::new()),
+        jobs: Arc::new(clauseguard_runner::jobs::JobStore::new()),
+        analysis_slots: Arc::new(tokio::sync::Semaphore::new(1)),
         pdfium: None,
         model_error: None,
         started: Instant::now(),

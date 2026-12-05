@@ -1,0 +1,165 @@
+//! Transient analysis jobs for the stateless API.
+//!
+//! The browser still owns the document and the decisions. A job only carries
+//! one analysis result until the browser collects it, then expires. Keeping the
+//! long model call off the request thread lets a proxy answer every HTTP
+//! request quickly, which is what makes analysis survive a 30s proxy timeout
+//! and a 100s CDN timeout.
+
+use std::{
+    collections::HashMap,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
+    time::{Duration, Instant},
+};
+
+use serde::Serialize;
+use uuid::Uuid;
+
+use crate::audit::AuditProgress;
+
+/// How long a finished or abandoned job stays readable. The browser polls
+/// immediately, so this is only a safety net against leaked memory.
+const JOB_TTL: Duration = Duration::from_secs(30 * 60);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum JobStatus {
+    Running,
+    Succeeded,
+    Failed,
+    Cancelled,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize)]
+pub struct JobProgress {
+    pub clause: usize,
+    pub clauses: usize,
+    pub rule: usize,
+    pub rules: usize,
+    pub done: usize,
+    pub total: usize,
+}
+
+impl JobProgress {
+    pub fn from_audit(progress: AuditProgress) -> Self {
+        Self {
+            clause: progress.clause,
+            clauses: progress.clauses,
+            rule: progress.rule,
+            rules: progress.rules,
+            done: progress.done,
+            total: progress.total,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct JobView {
+    pub job_id: Uuid,
+    pub status: JobStatus,
+    pub progress: JobProgress,
+    pub result: Option<serde_json::Value>,
+    pub error: Option<String>,
+}
+
+struct Job {
+    status: JobStatus,
+    progress: JobProgress,
+    result: Option<serde_json::Value>,
+    error: Option<String>,
+    created: Instant,
+    cancel: Arc<AtomicBool>,
+}
+
+/// In-memory job table. One process owns it; the API stays single-instance.
+#[derive(Default)]
+pub struct JobStore {
+    jobs: Mutex<HashMap<Uuid, Job>>,
+}
+
+impl JobStore {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn create(&self) -> (Uuid, Arc<AtomicBool>) {
+        self.prune();
+        let job_id = Uuid::new_v4();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let job = Job {
+            status: JobStatus::Running,
+            progress: JobProgress::default(),
+            result: None,
+            error: None,
+            created: Instant::now(),
+            cancel: Arc::clone(&cancel),
+        };
+        self.lock().insert(job_id, job);
+        (job_id, cancel)
+    }
+
+    pub fn set_progress(&self, job_id: Uuid, progress: JobProgress) {
+        if let Some(job) = self.lock().get_mut(&job_id) {
+            if job.status == JobStatus::Running {
+                job.progress = progress;
+            }
+        }
+    }
+
+    /// Store a successful result. A cancelled job keeps its cancelled status.
+    pub fn succeed(&self, job_id: Uuid, result: serde_json::Value) {
+        if let Some(job) = self.lock().get_mut(&job_id) {
+            if job.status == JobStatus::Running {
+                job.progress.done = job.progress.total;
+                job.result = Some(result);
+                job.status = JobStatus::Succeeded;
+            }
+        }
+    }
+
+    pub fn fail(&self, job_id: Uuid, error: String) {
+        if let Some(job) = self.lock().get_mut(&job_id) {
+            if job.status == JobStatus::Running {
+                job.error = Some(error);
+                job.status = JobStatus::Failed;
+            }
+        }
+    }
+
+    /// Mark a job cancelled and signal the worker at its next checkpoint.
+    pub fn cancel(&self, job_id: Uuid) -> Option<()> {
+        let mut jobs = self.lock();
+        let job = jobs.get_mut(&job_id)?;
+        job.cancel.store(true, Ordering::Relaxed);
+        if job.status == JobStatus::Running {
+            job.status = JobStatus::Cancelled;
+        }
+        Some(())
+    }
+
+    pub fn view(&self, job_id: Uuid) -> Option<JobView> {
+        let jobs = self.lock();
+        let job = jobs.get(&job_id)?;
+        Some(JobView {
+            job_id,
+            status: job.status,
+            progress: job.progress,
+            result: job.result.clone(),
+            error: job.error.clone(),
+        })
+    }
+
+    fn prune(&self) {
+        self.lock().retain(|_, job| job.created.elapsed() < JOB_TTL);
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<Uuid, Job>> {
+        // A panic while holding the lock must not take the whole API down.
+        self.jobs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}

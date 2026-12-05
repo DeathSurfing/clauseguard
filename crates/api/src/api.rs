@@ -63,6 +63,12 @@ impl ApiError {
         Self::Internal(message.into())
     }
 
+    /// A job worker uses this to distinguish a user cancellation from a real
+    /// failure; a cancelled job keeps its cancelled status.
+    pub fn is_cancelled(&self) -> bool {
+        self.code() == "cancelled"
+    }
+
     fn status(&self) -> StatusCode {
         match self {
             Self::BadRequest(_) => StatusCode::BAD_REQUEST,

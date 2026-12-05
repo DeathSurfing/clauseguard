@@ -4,10 +4,10 @@
 //! DOCX bytes on every call and keep nothing. They reuse the same extraction,
 //! segmentation, audit, and export pipeline as the server-mode document routes.
 
-use std::sync::Arc;
+use std::sync::{atomic::Ordering, Arc};
 
 use axum::{
-    extract::{Multipart, State},
+    extract::{Multipart, Path, State},
     http::StatusCode,
     response::Response,
     Json,
@@ -22,12 +22,13 @@ use uuid::Uuid;
 
 use crate::{
     api::ApiError,
-    audit::{self, AuditRequest, AuditResponse},
+    audit::{self, AuditProgress, AuditRequest},
     documents::routes::{
         docx_attachment, export_filename, findings_from_response, group_findings, pdf_attachment,
         pdf_export_filename, ClauseFindings,
     },
     extract::{self, extract_document, validate_docx, DocumentKind, UploadedFile},
+    jobs::{JobProgress, JobView},
     state::AppState,
 };
 
@@ -58,46 +59,136 @@ struct RedlineInput {
     replacement: String,
 }
 
-/// `POST /v1/analyze`: a multipart DOCX plus optional `language` and `rules`.
+/// `POST /v1/analyze`: the synchronous form, kept for tools and tests. The web
+/// client starts a job instead so no proxy has to hold the model call open.
 pub async fn analyze(
     State(state): State<AppState>,
     multipart: Multipart,
 ) -> Result<Json<AnalyzeResponse>, ApiError> {
-    let (file, fields) = extract::read_multipart(multipart).await?.into_parts()?;
-    let language = fields.get("language").cloned();
-    let rules = parse_rules(fields.get("rules").map(String::as_str))?;
-
+    let (file, language, rules) = read_analyze_request(multipart).await?;
     let task_state = state.clone();
     let pdfium = state.pdfium.clone();
-    let (extracted, response) = tokio::task::spawn_blocking(move || {
-        analyze_blocking(&task_state, &file, language.as_deref(), rules, pdfium)
+    let response = tokio::task::spawn_blocking(move || {
+        analyze_blocking(
+            &task_state,
+            &file,
+            language.as_deref(),
+            rules,
+            pdfium,
+            &mut |_| true,
+        )
     })
     .await
     .map_err(|error| ApiError::internal(format!("analyze task failed: {error}")))??;
 
-    let clause_ids: Vec<Uuid> = extracted.clauses.iter().map(|clause| clause.id).collect();
-    let document = AnalyzeDocument {
-        kind: extracted.kind,
-        sha256: extracted.sha256,
-        language: extracted.language,
-        blocks: extracted.blocks.len(),
-        clauses: extracted.clauses.len(),
-        model: response.model.clone(),
-        playbook_version: state.playbook.version,
-    };
-    let findings = findings_from_response(response, &clause_ids);
-    let clauses = group_findings(extracted.clauses, &findings);
-
-    Ok(Json(AnalyzeResponse { document, clauses }))
+    Ok(Json(response))
 }
 
-fn analyze_blocking(
+/// `POST /v1/analyze/jobs`: begin an analysis and return at once. The browser
+/// polls the job with short requests, so a 30s proxy timeout and a 100s CDN
+/// timeout cannot abort the model.
+pub async fn analyze_start(
+    State(state): State<AppState>,
+    multipart: Multipart,
+) -> Result<(StatusCode, Json<AnalyzeJob>), ApiError> {
+    let (file, language, rules) = read_analyze_request(multipart).await?;
+    if state.inference.is_none() {
+        return Err(ApiError::service_unavailable(
+            "The Laya model is not loaded. Set MODEL_DIR to an exported ONNX checkpoint and restart.",
+        ));
+    }
+
+    // The ONNX engine runs one analysis at a time. Rejecting a second job is
+    // clearer than queueing work that makes both callers wait.
+    let permit = state
+        .analysis_slots
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| {
+            ApiError::coded(
+                StatusCode::TOO_MANY_REQUESTS,
+                "analysis_busy",
+                "Another analysis is already running. Try again when it finishes.",
+            )
+        })?;
+
+    let (job_id, cancel) = state.jobs.create();
+    let task_state = state.clone();
+    let jobs = state.jobs.clone();
+    let pdfium = state.pdfium.clone();
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        let mut observer = |progress: AuditProgress| {
+            if cancel.load(Ordering::Relaxed) {
+                return false;
+            }
+            jobs.set_progress(job_id, JobProgress::from_audit(progress));
+            true
+        };
+        match analyze_blocking(
+            &task_state,
+            &file,
+            language.as_deref(),
+            rules,
+            pdfium,
+            &mut observer,
+        ) {
+            Ok(response) => match serde_json::to_value(response) {
+                Ok(value) => jobs.succeed(job_id, value),
+                Err(error) => jobs.fail(job_id, format!("could not store analysis: {error}")),
+            },
+            Err(error) if error.is_cancelled() => {}
+            Err(error) => jobs.fail(job_id, error.to_string()),
+        }
+    });
+
+    Ok((StatusCode::ACCEPTED, Json(AnalyzeJob { job_id })))
+}
+
+pub async fn analyze_job(
+    State(state): State<AppState>,
+    Path(job_id): Path<Uuid>,
+) -> Result<Json<JobView>, ApiError> {
+    state
+        .jobs
+        .view(job_id)
+        .map(Json)
+        .ok_or_else(|| ApiError::not_found(format!("analysis job {job_id} not found or expired")))
+}
+
+pub async fn analyze_cancel(
+    State(state): State<AppState>,
+    Path(job_id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    state
+        .jobs
+        .cancel(job_id)
+        .map(|()| StatusCode::NO_CONTENT)
+        .ok_or_else(|| ApiError::not_found(format!("analysis job {job_id} not found or expired")))
+}
+
+async fn read_analyze_request(
+    multipart: Multipart,
+) -> Result<(UploadedFile, Option<String>, Option<Vec<String>>), ApiError> {
+    let (file, fields) = extract::read_multipart(multipart).await?.into_parts()?;
+    let language = fields.get("language").cloned();
+    let rules = parse_rules(fields.get("rules").map(String::as_str))?;
+    Ok((file, language, rules))
+}
+
+#[derive(Debug, Serialize)]
+pub struct AnalyzeJob {
+    pub job_id: Uuid,
+}
+
+pub(crate) fn analyze_blocking(
     state: &AppState,
     file: &UploadedFile,
     language: Option<&str>,
     rules: Option<Vec<String>>,
     pdfium: Option<Arc<Pdfium>>,
-) -> Result<(extract::Extracted, AuditResponse), ApiError> {
+    observer: &mut dyn FnMut(AuditProgress) -> bool,
+) -> Result<AnalyzeResponse, ApiError> {
     let extracted = extract_document(
         state.config.as_ref(),
         state.playbook.as_ref(),
@@ -121,8 +212,22 @@ fn analyze_blocking(
         language: Some(extracted.language.clone()),
         rules,
     };
-    let response = audit::run(state, request)?;
-    Ok((extracted, response))
+    let response = audit::run_with_observer(state, request, observer)?;
+
+    let clause_ids: Vec<Uuid> = extracted.clauses.iter().map(|clause| clause.id).collect();
+    let document = AnalyzeDocument {
+        kind: extracted.kind,
+        sha256: extracted.sha256,
+        language: extracted.language,
+        blocks: extracted.blocks.len(),
+        clauses: extracted.clauses.len(),
+        model: response.model.clone(),
+        playbook_version: state.playbook.version,
+    };
+    let findings = findings_from_response(response, &clause_ids);
+    let clauses = group_findings(extracted.clauses, &findings);
+
+    Ok(AnalyzeResponse { document, clauses })
 }
 
 fn parse_rules(raw: Option<&str>) -> Result<Option<Vec<String>>, ApiError> {

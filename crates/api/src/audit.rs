@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -90,10 +91,35 @@ pub struct Summary {
     pub highest_risk: Option<String>,
 }
 
+/// One checkpoint in the clause-by-rule audit. `done` counts findings already
+/// scored across the whole document.
+#[derive(Debug, Clone, Copy)]
+pub struct AuditProgress {
+    pub clause: usize,
+    pub clauses: usize,
+    pub rule: usize,
+    pub rules: usize,
+    pub done: usize,
+    pub total: usize,
+}
+
 pub fn run(state: &AppState, request: AuditRequest) -> Result<AuditResponse, ApiError> {
+    run_with_observer(state, request, &mut |_| true)
+}
+
+/// Run the audit and report progress before each model call. The observer
+/// returns `false` to cancel; cancellation is checked between model calls
+/// because a single forward pass cannot be interrupted.
+pub fn run_with_observer(
+    state: &AppState,
+    request: AuditRequest,
+    observer: &mut dyn FnMut(AuditProgress) -> bool,
+) -> Result<AuditResponse, ApiError> {
     let clauses = prepare_clauses(state, &request)?;
     let language = resolve_language(state, &request, &clauses)?;
     let rules = select_rules(&state.playbook, request.rules.as_deref())?;
+    let total = clauses.len() * rules.len();
+    let mut done = 0;
 
     let inference = state.inference.as_ref().ok_or_else(|| {
         ApiError::service_unavailable(
@@ -112,7 +138,23 @@ pub fn run(state: &AppState, request: AuditRequest) -> Result<AuditResponse, Api
     for (clause_index, clause) in clauses.iter().enumerate() {
         let mut findings = Vec::with_capacity(rules.len());
 
-        for rule in &rules {
+        for (rule_index, rule) in rules.iter().enumerate() {
+            let allowed = observer(AuditProgress {
+                clause: clause_index + 1,
+                clauses: clauses.len(),
+                rule: rule_index + 1,
+                rules: rules.len(),
+                done,
+                total,
+            });
+            if !allowed {
+                return Err(ApiError::coded(
+                    StatusCode::from_u16(499).expect("499 is a valid status code"),
+                    "cancelled",
+                    "analysis cancelled",
+                ));
+            }
+
             let prompt = state
                 .playbook
                 .render_prompt(rule, clause, &language)
@@ -184,6 +226,7 @@ pub fn run(state: &AppState, request: AuditRequest) -> Result<AuditResponse, Api
                 replacement,
                 citations: rule.citations.clone(),
             });
+            done += 1;
         }
 
         clause_results.push(ClauseResult {

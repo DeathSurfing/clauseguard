@@ -61,6 +61,8 @@ fn test_app_with_limit(max_upload_bytes: usize) -> Router {
         questions: Arc::new(questions),
         config: Arc::new(config(max_upload_bytes)),
         documents: Arc::new(DocumentStore::new()),
+        jobs: Arc::new(clauseguard_runner::jobs::JobStore::new()),
+        analysis_slots: Arc::new(tokio::sync::Semaphore::new(1)),
         pdfium: None,
         model_error: None,
         started: Instant::now(),
@@ -297,6 +299,96 @@ async fn analyze_returns_clauses_and_findings_without_storing_the_document() {
         0,
         "analyze must not write to the document store"
     );
+}
+
+#[tokio::test]
+async fn analyze_job_returns_a_result_without_holding_the_request_open() {
+    let app = test_app();
+    let (status, started) = send(
+        &app,
+        multipart_request("/v1/analyze/jobs", "contract.docx", &two_clause_docx(), &[]),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::ACCEPTED,
+        "job start should be accepted: {started}"
+    );
+    let job_id = started["job_id"]
+        .as_str()
+        .expect("job_id should be a string");
+    Uuid::parse_str(job_id).expect("job_id should be a UUID");
+
+    for _ in 0..200 {
+        let request = Request::builder()
+            .uri(format!("/v1/analyze/jobs/{job_id}"))
+            .body(Body::empty())
+            .expect("request should build");
+        let (status, job) = send(&app, request).await;
+        assert_eq!(status, StatusCode::OK, "job poll failed: {job}");
+        match job["status"].as_str().expect("status should be a string") {
+            "succeeded" => {
+                assert_eq!(job["progress"]["done"], job["progress"]["total"]);
+                assert_eq!(
+                    job["result"]["clauses"]
+                        .as_array()
+                        .expect("result clauses should be an array")
+                        .len(),
+                    2
+                );
+                assert_eq!(job["result"]["document"]["clauses"], 2);
+                assert_eq!(job["result"]["document"]["model"], "fake-inference");
+                return;
+            }
+            "failed" => panic!("analysis job failed: {job}"),
+            _ => tokio::time::sleep(std::time::Duration::from_millis(10)).await,
+        }
+    }
+    panic!("analysis job did not finish");
+}
+
+#[tokio::test]
+async fn analyze_job_cancels_and_reports_unknown_ids() {
+    let app = test_app();
+    let (status, started) = send(
+        &app,
+        multipart_request("/v1/analyze/jobs", "contract.docx", &two_clause_docx(), &[]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let job_id = started["job_id"]
+        .as_str()
+        .expect("job_id should be a string");
+
+    // The fake backend finishes instantly, so cancellation may race completion.
+    // Either way the job must remain readable and must not fail.
+    let request = Request::builder()
+        .method("DELETE")
+        .uri(format!("/v1/analyze/jobs/{job_id}"))
+        .body(Body::empty())
+        .expect("request should build");
+    let (status, _) = send(&app, request).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    let request = Request::builder()
+        .uri(format!("/v1/analyze/jobs/{job_id}"))
+        .body(Body::empty())
+        .expect("request should build");
+    let (status, job) = send(&app, request).await;
+    assert_eq!(status, StatusCode::OK);
+    let state = job["status"].as_str().expect("status should be a string");
+    assert!(
+        state == "cancelled" || state == "succeeded",
+        "unexpected job state after cancel: {state}"
+    );
+
+    let missing = Uuid::new_v4();
+    let request = Request::builder()
+        .uri(format!("/v1/analyze/jobs/{missing}"))
+        .body(Body::empty())
+        .expect("request should build");
+    let (status, body) = send(&app, request).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "unknown job: {body}");
 }
 
 #[tokio::test]

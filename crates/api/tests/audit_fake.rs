@@ -48,6 +48,8 @@ fn state(inference: Option<Arc<dyn Inference>>) -> AppState {
         questions: Arc::new(questions),
         config: Arc::new(config()),
         documents: Arc::new(DocumentStore::new()),
+        jobs: Arc::new(clauseguard_runner::jobs::JobStore::new()),
+        analysis_slots: Arc::new(tokio::sync::Semaphore::new(1)),
         pdfium: None,
         model_error: None,
         started: Instant::now(),
