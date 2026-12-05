@@ -5,6 +5,8 @@ services:
   # no-op when the files are already present.
   model-init:
     image: curlimages/curl:8.10.1
+    # The curl image runs as an unprivileged user; the named volume is root-owned.
+    user: "0:0"
     environment:
       MODEL_REPO: ${MODEL_REPO:-DeathSurfing/clauseguard-laya-base-onnx}
     volumes:
