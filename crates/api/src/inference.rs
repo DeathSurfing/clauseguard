@@ -7,8 +7,6 @@ use tracing::warn;
 use crate::playbook::OutputContract;
 
 const LONG_CLAUSE_CHARS: usize = 2_500;
-/// The name Laya reports for every result it produces.
-const LAYA_MODEL_NAME: &str = "laya-rl-agent";
 const FAKE_MODEL_NAME: &str = "fake-inference";
 
 /// One model verdict on one clause under one rule, with the model's own
@@ -52,11 +50,20 @@ pub trait Inference: Send + Sync {
 pub struct LayaInference {
     engine: Arc<LayaEngine>,
     contract: OutputContract,
+    label: String,
 }
 
 impl LayaInference {
-    pub fn new(engine: Arc<LayaEngine>, contract: OutputContract) -> Self {
-        Self { engine, contract }
+    pub fn new(
+        engine: Arc<LayaEngine>,
+        contract: OutputContract,
+        label: impl Into<String>,
+    ) -> Self {
+        Self {
+            engine,
+            contract,
+            label: label.into(),
+        }
     }
 }
 
@@ -78,7 +85,7 @@ impl Inference for LayaInference {
     }
 
     fn model_name(&self) -> &str {
-        LAYA_MODEL_NAME
+        &self.label
     }
 }
 

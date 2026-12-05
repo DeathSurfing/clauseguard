@@ -220,12 +220,19 @@ stand in for the legal checkpoint. Export it to ONNX with the Laya SDK
 `models/multilingual/`, and run:
 
 ```bash
-MODEL_BACKEND=laya MODEL_DIR=models/multilingual cargo run -p clauseguard-runner
+MODEL_BACKEND=laya MODEL_DIR=models/multilingual \
+  MODEL_LABEL="Laya base" MODEL_CHECKPOINT=multilingual \
+  cargo run -p clauseguard-runner
 ```
 
 The base checkpoint is not legal-tuned. On contract clauses it tends to accept
 or escalate rather than redline, and its risk scores are not a statement of
 Indian law. Use it to verify the pipeline, not for review decisions.
+
+When the Laya-format legal checkpoint is ready, export it to ONNX, point
+`MODEL_DIR` at the exported directory, set `MODEL_LABEL` to its display name,
+and restart. `MODEL_CHECKPOINT` selects the Laya family; a legal checkpoint
+fine-tuned from the multilingual base keeps `multilingual`.
 
 ## Playbook
 
@@ -253,6 +260,8 @@ missing citations, and output contracts that do not match the model questions.
 | `BIND_ADDR` | `0.0.0.0:8080` | HTTP listen address |
 | `MODEL_DIR` | `/models/clauseguard-laya-indic` | ONNX checkpoint directory |
 | `MODEL_BACKEND` | `laya` | `laya` for the checkpoint, `fake` for deterministic tests |
+| `MODEL_LABEL` | `laya-rl-agent` | Name reported by inference and shown in the client |
+| `MODEL_CHECKPOINT` | `multilingual` | Laya checkpoint family: `multilingual`, `english`, `typed-decisions` |
 | `PLAYBOOK_PATH` | `playbooks/indic_legal.yaml` | Playbook YAML |
 | `MODEL_REQUIRED` | `true` | Stop at startup if the model cannot load |
 | `DEVICE` | `cpu` | `cpu`, `cuda`, or `directml` |

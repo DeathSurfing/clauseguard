@@ -32,6 +32,10 @@ pub struct Config {
     pub bind_addr: SocketAddr,
     pub inference_backend: InferenceBackend,
     pub model_dir: PathBuf,
+    /// Name reported by inference and shown in the client, e.g. "Laya base".
+    pub model_label: String,
+    /// Laya checkpoint family: multilingual, english, or typed-decisions.
+    pub model_checkpoint: String,
     pub playbook_path: PathBuf,
     pub model_required: bool,
     pub device: String,
@@ -70,6 +74,11 @@ impl Config {
             bind_addr,
             inference_backend: InferenceBackend::from_env()?,
             model_dir,
+            model_label: env::var("MODEL_LABEL").unwrap_or_else(|_| "laya-rl-agent".to_string()),
+            model_checkpoint: env::var("MODEL_CHECKPOINT")
+                .unwrap_or_else(|_| "multilingual".to_string())
+                .trim()
+                .to_ascii_lowercase(),
             playbook_path,
             model_required: env_bool("MODEL_REQUIRED", true),
             device: env::var("DEVICE")

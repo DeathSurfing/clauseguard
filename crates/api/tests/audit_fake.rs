@@ -25,6 +25,8 @@ fn config() -> Config {
         bind_addr: "127.0.0.1:0".parse().expect("valid socket address"),
         inference_backend: InferenceBackend::Fake,
         model_dir: PathBuf::from("/nonexistent/model"),
+        model_label: "fake-inference".to_string(),
+        model_checkpoint: "multilingual".to_string(),
         playbook_path: playbook_path(),
         model_required: false,
         device: "cpu".to_string(),

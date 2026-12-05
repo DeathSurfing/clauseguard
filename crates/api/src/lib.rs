@@ -118,7 +118,11 @@ pub async fn run() -> Result<()> {
         }
         InferenceBackend::Laya => match load_engine(&config) {
             Ok(engine) => {
-                let inference = LayaInference::new(engine, playbook.output_contract.clone());
+                let inference = LayaInference::new(
+                    engine,
+                    playbook.output_contract.clone(),
+                    config.model_label.clone(),
+                );
                 (Some(Arc::new(inference) as Arc<dyn Inference>), None)
             }
             Err(error) if config.model_required => {
@@ -203,7 +207,7 @@ fn load_engine(config: &Config) -> Result<Arc<LayaEngine>> {
 
     let options = LayaOptions {
         model_directory: Some(config.model_dir.clone()),
-        checkpoint: LayaCheckpoint::Multilingual,
+        checkpoint: checkpoint_from_config(config)?,
         execution_provider,
         intra_op_threads: config.engine_threads,
         allow_download: false,
@@ -218,8 +222,24 @@ fn load_engine(config: &Config) -> Result<Arc<LayaEngine>> {
         )
     })?;
 
-    info!(model_dir = %config.model_dir.display(), "model loaded");
+    info!(
+        model_dir = %config.model_dir.display(),
+        checkpoint = %config.model_checkpoint,
+        label = %config.model_label,
+        "model loaded"
+    );
     Ok(Arc::new(engine))
+}
+
+fn checkpoint_from_config(config: &Config) -> Result<LayaCheckpoint> {
+    match config.model_checkpoint.as_str() {
+        "multilingual" => Ok(LayaCheckpoint::Multilingual),
+        "english" => Ok(LayaCheckpoint::English),
+        "typed-decisions" | "typed_decisions" => Ok(LayaCheckpoint::TypedDecisions),
+        other => anyhow::bail!(
+            "MODEL_CHECKPOINT must be multilingual, english, or typed-decisions; got '{other}'"
+        ),
+    }
 }
 
 async fn shutdown_signal() {
