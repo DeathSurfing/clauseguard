@@ -3,6 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   CircleCheck,
+  Info,
   Loader2,
   TriangleAlert,
   Upload,
@@ -16,6 +17,10 @@ import {
   USE_MOCK,
   type AnalysisProgress,
 } from "@/lib/api";
+import {
+  LOCAL_INFERENCE_ENABLED,
+  supportsLocalInference,
+} from "@/lib/local-inference";
 import { cn } from "@/lib/utils";
 
 import { Button } from "./ui/button";
@@ -67,7 +72,19 @@ export function UploadDropzone() {
   const [added, setAdded] = useState<string | null>(null);
   const [progress, setProgress] = useState<AnalysisProgress | null>(null);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [localNotice, setLocalNotice] = useState<string | null>(null);
+  const [browserHint, setBrowserHint] = useState<string | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (!LOCAL_INFERENCE_ENABLED || supportsLocalInference()) return;
+    const firefox = /firefox/i.test(navigator.userAgent);
+    setBrowserHint(
+      firefox
+        ? "Firefox has WebGPU behind a flag. Enable dom.webgpu.enabled in about:config, or use Chrome or Edge. This browser will use the server."
+        : "On-device analysis needs WebGPU. Use Chrome or Edge. This browser will use the server.",
+    );
+  }, []);
 
   const mutation = useMutation({
     mutationFn: (file: File) => {
@@ -76,6 +93,10 @@ export function UploadDropzone() {
       return uploadDocument(file, {
         signal: controller.signal,
         onProgress: setProgress,
+        onFallback: (reason) =>
+          setLocalNotice(
+            reason.length > 120 ? `${reason.slice(0, 120)}…` : reason,
+          ),
       });
     },
     onSuccess: (document) => {
@@ -130,6 +151,7 @@ export function UploadDropzone() {
     setAdded(null);
     setProgress(null);
     setElapsedSeconds(0);
+    setLocalNotice(null);
     mutation.mutate(file);
   };
 
@@ -250,6 +272,18 @@ export function UploadDropzone() {
               </p>
             ) : null}
           </div>
+        ) : null}
+
+        {localNotice || browserHint ? (
+          <p
+            role="status"
+            className="mt-3 flex items-start gap-1.5 text-[11px] leading-relaxed text-muted"
+          >
+            <Info aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+            {localNotice
+              ? `On-device analysis was unavailable (${localNotice}). This result came from the server.`
+              : browserHint}
+          </p>
         ) : null}
 
         {error ? (

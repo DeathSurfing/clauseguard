@@ -73,6 +73,8 @@ export type AnalysisProgress = ApiAnalyzeJobProgress & {
 export interface UploadOptions {
   /** Called after every poll with the latest clause and rule checkpoint. */
   onProgress?: (progress: AnalysisProgress) => void;
+  /** Called when the on-device path was attempted and the server fallback is used. */
+  onFallback?: (reason: string) => void;
   /** Abort the start or a poll. The job is deleted before the abort surfaces. */
   signal?: AbortSignal;
 }
@@ -88,6 +90,24 @@ function cancelledError(): ApiError {
 
 function isAbortError(error: unknown): boolean {
   return error instanceof Error && error.name === "AbortError";
+}
+
+function localFailureReason(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.code === "webgpu_unavailable") {
+      return "WebGPU is not available in this browser";
+    }
+    if (error.code === "local_batch_too_large") {
+      return "this document is too large for on-device analysis";
+    }
+    if (error.code === "model_not_ready") {
+      return "on-device analysis is not configured on the server";
+    }
+    return error.message;
+  }
+  return error instanceof Error
+    ? error.message
+    : "the on-device model could not start";
 }
 
 /**
@@ -264,6 +284,7 @@ export async function uploadDocument(
       ) {
         throw cancelledError();
       }
+      options.onFallback?.(localFailureReason(error));
       // WebGPU, the model download, or the decode failed. The server path
       // below is the fallback and reports its own progress.
     }
