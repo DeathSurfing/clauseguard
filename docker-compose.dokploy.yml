@@ -51,6 +51,7 @@ services:
       MODEL_REQUIRED: "true"
       DEVICE: cpu
       ENGINE_THREADS: ${ENGINE_THREADS:-4}
+      DEPLOY_REVISION: ${DEPLOY_REVISION:-dev}
       MAX_CLAUSES: ${MAX_CLAUSES:-200}
       MAX_CLAUSE_CHARS: ${MAX_CLAUSE_CHARS:-12000}
       PDFIUM_LIBRARY_PATH: /usr/local/lib/pdfium/lib/libpdfium.so
