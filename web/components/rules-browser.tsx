@@ -18,7 +18,8 @@ export function RulesBrowser() {
 
   if (query.isLoading) {
     return (
-      <div aria-busy="true" className="space-y-3">
+      <div role="status" aria-busy="true" className="space-y-3">
+        <span className="sr-only">Loading the playbook…</span>
         {[0, 1, 2].map((row) => (
           <div
             key={row}
@@ -97,7 +98,7 @@ export function RulesBrowser() {
             </div>
 
             <div className="grid gap-4 px-4 py-3 md:grid-cols-2">
-              <section aria-label={`${rule.title} requirement`}>
+              <div>
                 <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted">
                   Requirement
                 </h3>
@@ -105,7 +106,7 @@ export function RulesBrowser() {
                   {rule.requirement.en}
                 </p>
                 <details className="mt-2">
-                  <summary className="cursor-pointer text-xs font-medium text-accent-ink">
+                  <summary className="-my-1 inline-flex min-h-6 cursor-pointer items-center py-1 text-xs font-medium text-accent-ink">
                     Hindi requirement
                   </summary>
                   <p
@@ -115,9 +116,9 @@ export function RulesBrowser() {
                     {rule.requirement.hi}
                   </p>
                 </details>
-              </section>
+              </div>
 
-              <section aria-label={`${rule.title} fallback`}>
+              <div>
                 <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted">
                   Fallback (English)
                 </h3>
@@ -128,7 +129,7 @@ export function RulesBrowser() {
                   Decision risk: accept {rule.risk.accept} · redline{" "}
                   {rule.risk.redline} · escalate {rule.risk.escalate}
                 </p>
-              </section>
+              </div>
             </div>
 
             <div className="border-t border-line px-4 py-3">

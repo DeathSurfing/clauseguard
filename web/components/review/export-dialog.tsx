@@ -80,6 +80,7 @@ export function ExportDialog({
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const disclaimerId = useId();
+  const reasonId = useId();
   const kind = payload.document.kind;
   const blocked = summary.conflictCount > 0;
   const hasRedline = summary.acceptedRedlines > 0;
@@ -137,6 +138,7 @@ export function ExportDialog({
           <Button
             variant="primary"
             disabled={!ready || exporting}
+            aria-describedby={disabledReason ? reasonId : undefined}
             onClick={() => {
               void download();
             }}
@@ -157,6 +159,9 @@ export function ExportDialog({
       }
     >
       <div className="flex flex-col gap-4">
+        <p id={reasonId} className="sr-only">
+          {disabledReason ?? "Ready to export."}
+        </p>
         <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           <Stat label="Accepted redlines" value={summary.acceptedRedlines} />
           <Stat label="Edited" value={summary.editedCount} />
@@ -190,7 +195,7 @@ export function ExportDialog({
                       onSelectClause(group.clause.id);
                       onClose();
                     }}
-                    className="rounded-sm border border-risk-critical/30 bg-panel px-2 py-1 text-[11px] font-medium text-risk-critical hover:bg-risk-critical-soft"
+                    className="inline-flex min-h-6 items-center rounded-sm border border-risk-critical/30 bg-panel px-2.5 py-1 text-[11px] font-medium text-risk-critical hover:bg-risk-critical-soft"
                   >
                     Clause {group.clause.ordinal}
                     {group.clause.title ? `: ${group.clause.title}` : ""}

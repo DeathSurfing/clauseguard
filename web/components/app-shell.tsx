@@ -3,12 +3,20 @@ import { Scale } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { NavLinks } from "./nav-links";
+import { RouteFocus } from "./route-focus";
 
 export function AppShell({ children }: { children: ReactNode }) {
   return (
     <>
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-4 focus:z-50 focus:rounded-md focus:border focus:border-line-strong focus:bg-panel focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-accent-ink focus:shadow-lg"
+      >
+        Skip to main content
+      </a>
+      <RouteFocus />
       <header className="sticky top-0 z-30 border-b border-line bg-panel/95 backdrop-blur">
-        <div className="mx-auto flex h-14 w-full max-w-[1600px] items-center gap-6 px-4 lg:px-6">
+        <div className="mx-auto flex min-h-14 w-full max-w-[1600px] flex-wrap items-center gap-x-3 gap-y-1 py-2 sm:h-14 sm:flex-nowrap sm:gap-6 sm:py-0 px-4 lg:px-6">
           <Link
             href="/"
             className="flex items-center gap-2.5 rounded-sm"
@@ -28,7 +36,12 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col px-4 py-6 lg:px-6">
+      <main
+        id="main-content"
+        aria-label="Main content"
+        tabIndex={-1}
+        className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col px-4 py-6 outline-none lg:px-6"
+      >
         {children}
       </main>
 

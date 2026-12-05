@@ -10,7 +10,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { getFindings, patchFinding, resolveConflict } from "@/lib/api";
 import {
@@ -18,6 +18,7 @@ import {
   matchesFilter,
   primaryEscalation,
   primaryOpenFinding,
+  REVIEW_FILTERS,
   summarizeReview,
   withResolvedConflict,
   withUpdatedFinding,
@@ -34,12 +35,12 @@ import {
 import { cn, plural } from "@/lib/utils";
 
 import { Button } from "../ui/button";
-import { Tabs, type TabItem } from "../ui/tabs";
 import { AuditProgress } from "./audit-progress";
 import { ClauseCard } from "./clause-card";
 import { ClauseOutline } from "./clause-outline";
 import { ExportDialog } from "./export-dialog";
 import { FindingPanel } from "./finding-panel";
+import { PaneSwitcher, type PaneItem } from "./pane-switcher";
 import { PdfPreview } from "./pdf-preview";
 
 type MobileTab = "outline" | "clause" | "findings";
@@ -64,6 +65,11 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
   const [mobileTab, setMobileTab] = useState<MobileTab>("clause");
   const [exportOpen, setExportOpen] = useState(false);
   const [announcement, setAnnouncement] = useState("");
+  const [errorAnnouncement, setErrorAnnouncement] = useState("");
+  const [pendingPane, setPendingPane] = useState<MobileTab | null>(null);
+  const outlinePaneRef = useRef<HTMLElement>(null);
+  const clausePaneRef = useRef<HTMLElement>(null);
+  const findingsPaneRef = useRef<HTMLElement>(null);
 
   const groups = payload?.groups ?? [];
   const visibleGroups = useMemo(
@@ -92,6 +98,20 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
     setEditingId(null);
   }, [selectedClauseId]);
 
+  // Moving between panes by action (open findings, pick a clause) hides the
+  // control that was focused, so put focus on the pane the user asked for.
+  useEffect(() => {
+    if (!pendingPane) return;
+    const target =
+      pendingPane === "outline"
+        ? outlinePaneRef
+        : pendingPane === "clause"
+          ? clausePaneRef
+          : findingsPaneRef;
+    target.current?.focus();
+    setPendingPane(null);
+  }, [pendingPane, mobileTab, activeGroup?.clause.id]);
+
   const patchMutation = useMutation({
     mutationFn: ({
       findingId,
@@ -115,13 +135,14 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
       if (context?.previous) {
         queryClient.setQueryData(queryKey, context.previous);
       }
-      setAnnouncement(
+      setErrorAnnouncement(
         error instanceof Error
           ? error.message
           : "The decision could not be saved. Try again.",
       );
     },
     onSuccess: (finding) => {
+      setErrorAnnouncement("");
       queryClient.setQueryData<ReviewPayload>(queryKey, (previous) =>
         previous
           ? withUpdatedFinding(previous, finding.id, {
@@ -130,16 +151,24 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
             })
           : previous,
       );
+      const clause = payload?.groups.find(
+        (group) => group.clause.id === finding.clauseId,
+      )?.clause.ordinal;
+      const where = clause ? ` on clause ${clause}` : "";
       if (finding.status === "accepted") {
-        setAnnouncement("Decision saved.");
+        setAnnouncement(`Accepted ${finding.ruleTitle}${where}.`);
       } else if (finding.status === "edited") {
-        setAnnouncement("Edited replacement saved as accepted.");
+        setAnnouncement(
+          `Edited replacement for ${finding.ruleTitle}${where}, saved as accepted.`,
+        );
       } else if (finding.status === "rejected") {
-        setAnnouncement("Finding rejected.");
+        setAnnouncement(`Rejected ${finding.ruleTitle}${where}.`);
       } else if (finding.status === "acknowledged") {
-        setAnnouncement("Escalation acknowledged.");
+        setAnnouncement(
+          `Acknowledged escalation for ${finding.ruleTitle}${where}.`,
+        );
       } else {
-        setAnnouncement("Finding reopened.");
+        setAnnouncement(`Reopened ${finding.ruleTitle}${where}.`);
       }
     },
     onSettled: () => {
@@ -170,13 +199,14 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
       if (context?.previous) {
         queryClient.setQueryData(queryKey, context.previous);
       }
-      setAnnouncement(
+      setErrorAnnouncement(
         error instanceof Error
           ? error.message
           : "The conflict could not be resolved. Try again.",
       );
     },
     onSuccess: (next) => {
+      setErrorAnnouncement("");
       queryClient.setQueryData<ReviewPayload>(queryKey, next);
       setAnnouncement(
         "Conflict resolved: one replacement accepted, the other rejected.",
@@ -194,6 +224,7 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
     const onKeyDown = (event: KeyboardEvent) => {
       if (
         event.defaultPrevented ||
+        event.isComposing ||
         event.metaKey ||
         event.ctrlKey ||
         event.altKey ||
@@ -205,12 +236,12 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
       if (
         target instanceof HTMLElement &&
         target.closest(
-          "input, textarea, select, [contenteditable='true'], [role='dialog']",
+          "input, textarea, select, [contenteditable='true'], [role='dialog'], a, button, summary, [role='button'], [role='link'], [role='tab']",
         )
       ) {
         return;
       }
-      if (exportOpen) return;
+      if (exportOpen || document.querySelector("dialog[open]")) return;
 
       const key = event.key.toLowerCase();
 
@@ -228,11 +259,16 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
         if (next && next.clause.id !== activeGroup.clause.id) {
           event.preventDefault();
           setSelectedClauseId(next.clause.id);
+          setAnnouncement(
+            `Clause ${next.clause.ordinal}: ${
+              next.clause.title ?? `Clause ${next.clause.ordinal}`
+            }.`,
+          );
         }
         return;
       }
 
-      if (!activeGroup || editingId) return;
+      if (!activeGroup || editingId || event.repeat) return;
 
       const openFinding = primaryOpenFinding(activeGroup);
       if (key === "a") {
@@ -286,7 +322,11 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
 
   if (query.isLoading) {
     return (
-      <div className="flex flex-1 items-center justify-center gap-2 py-24 text-sm text-muted">
+      <div
+        role="status"
+        className="flex flex-1 items-center justify-center gap-2 py-24 text-sm text-muted"
+      >
+        <h1 className="sr-only">Loading review</h1>
         <Loader2 aria-hidden className="size-4 animate-spin" />
         Loading review workspace…
       </div>
@@ -299,6 +339,7 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
         role="alert"
         className="mx-auto mt-10 w-full max-w-xl rounded-lg border border-risk-critical/30 bg-panel p-6"
       >
+        <h1 className="sr-only">Review unavailable</h1>
         <p className="flex items-center gap-2 text-sm font-medium text-risk-critical">
           <TriangleAlert aria-hidden className="size-4" />
           Could not open this document
@@ -329,9 +370,30 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
   }
 
   const selectClause = (clauseId: string, nextTab: MobileTab = "clause") => {
+    const group = groups.find((item) => item.clause.id === clauseId);
     setSelectedClauseId(clauseId);
     setEditingId(null);
     setMobileTab(nextTab);
+    setPendingPane(nextTab);
+    if (group) {
+      setAnnouncement(
+        `Clause ${group.clause.ordinal}: ${
+          group.clause.title ?? `Clause ${group.clause.ordinal}`
+        }.`,
+      );
+    }
+  };
+
+  const changeFilter = (next: ReviewFilter) => {
+    setFilter(next);
+    const count = groups.filter((group) => matchesFilter(group, next)).length;
+    const label =
+      REVIEW_FILTERS.find((item) => item.value === next)?.label ?? next;
+    setAnnouncement(
+      next === "all"
+        ? `Showing all ${plural(count, "clause")}.`
+        : `${plural(count, "clause")} ${count === 1 ? "matches" : "match"} ${label}.`,
+    );
   };
 
   const applyStatus = (
@@ -380,7 +442,7 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
     }
   };
 
-  const tabItems: TabItem<MobileTab>[] = [
+  const paneItems: PaneItem<MobileTab>[] = [
     { value: "outline", label: "Outline", count: visibleGroups.length },
     { value: "clause", label: "Clause" },
     {
@@ -393,9 +455,10 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
   if (payload.document.status !== "ready") {
     return (
       <div className="flex flex-col gap-4">
+        <h1 className="sr-only">{payload.document.filename}</h1>
         <Link
           href="/"
-          className="inline-flex w-fit items-center gap-1 text-xs font-medium text-muted hover:text-ink"
+          className="inline-flex min-h-6 w-fit items-center gap-1 rounded-sm px-1 text-xs font-medium text-muted hover:text-ink"
         >
           <ArrowLeft aria-hidden className="size-3.5" />
           All documents
@@ -407,14 +470,22 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <p aria-live="polite" className="sr-only">
+      <p
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        className="sr-only"
+      >
         {announcement}
+      </p>
+      <p role="alert" className="sr-only">
+        {errorAnnouncement}
       </p>
 
       <header className="flex flex-col gap-3">
         <Link
           href="/"
-          className="inline-flex w-fit items-center gap-1 text-xs font-medium text-muted hover:text-ink"
+          className="inline-flex min-h-6 w-fit items-center gap-1 rounded-sm px-1 text-xs font-medium text-muted hover:text-ink"
         >
           <ArrowLeft aria-hidden className="size-3.5" />
           All documents
@@ -489,9 +560,9 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
       </header>
 
       <div className="xl:hidden">
-        <Tabs
+        <PaneSwitcher
           label="Review panes"
-          items={tabItems}
+          items={paneItems}
           value={mobileTab}
           onChange={setMobileTab}
           idPrefix="review-panel"
@@ -499,26 +570,40 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
       </div>
 
       <div className="grid gap-4 xl:grid-cols-[248px_minmax(0,1fr)_400px] xl:items-start">
-        <div
+        <section
+          ref={outlinePaneRef}
           id="review-panel-outline"
-          role="tabpanel"
-          aria-label="Outline"
-          className={cn(mobileTab !== "outline" && "hidden xl:block")}
+          aria-label="Clause outline"
+          tabIndex={-1}
+          className={cn(
+            "outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent",
+            mobileTab !== "outline" && "hidden xl:block",
+          )}
         >
           <ClauseOutline
             groups={visibleGroups}
             activeClauseId={activeGroup?.clause.id ?? null}
             filter={filter}
-            onFilterChange={setFilter}
+            onFilterChange={changeFilter}
             onSelect={(clauseId) => selectClause(clauseId)}
           />
-        </div>
+        </section>
 
-        <div
+        <section
+          ref={clausePaneRef}
           id="review-panel-clause"
-          role="tabpanel"
-          aria-label="Clause"
-          className={cn(mobileTab !== "clause" && "hidden xl:block")}
+          aria-label={
+            activeGroup
+              ? `Clause ${activeGroup.clause.ordinal}: ${
+                  activeGroup.clause.title ?? "Untitled"
+                }`
+              : "Clause text"
+          }
+          tabIndex={-1}
+          className={cn(
+            "outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent",
+            mobileTab !== "clause" && "hidden xl:block",
+          )}
         >
           {payload.document.kind === "pdf" ? (
             <PdfPreview documentId={payload.document.id} />
@@ -526,7 +611,10 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
           {activeGroup ? (
             <ClauseCard
               group={activeGroup}
-              onOpenFindings={() => setMobileTab("findings")}
+              onOpenFindings={() => {
+                setMobileTab("findings");
+                setPendingPane("findings");
+              }}
             />
           ) : (
             <div className="rounded-lg border border-line bg-panel p-6 text-sm text-muted">
@@ -534,13 +622,21 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
               reviewing.
             </div>
           )}
-        </div>
+        </section>
 
-        <div
+        <section
+          ref={findingsPaneRef}
           id="review-panel-findings"
-          role="tabpanel"
-          aria-label="Findings"
-          className={cn(mobileTab !== "findings" && "hidden xl:block")}
+          aria-label={
+            activeGroup
+              ? `Findings for clause ${activeGroup.clause.ordinal}`
+              : "Findings"
+          }
+          tabIndex={-1}
+          className={cn(
+            "outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent",
+            mobileTab !== "findings" && "hidden xl:block",
+          )}
         >
           <FindingPanel
             group={activeGroup}
@@ -557,7 +653,7 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
               void acceptAll(group);
             }}
           />
-        </div>
+        </section>
       </div>
 
       <ExportDialog

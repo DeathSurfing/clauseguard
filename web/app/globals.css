@@ -10,7 +10,7 @@
   --color-sunken: #eeebe4;
   --color-ink: #17191f;
   --color-ink-soft: #3c414c;
-  --color-muted: #6a7080;
+  --color-muted: #5f6574;
   --color-line: #e2ded6;
   --color-line-strong: #c9c4ba;
   --color-accent: #1e4a74;
@@ -29,6 +29,7 @@
 
 html {
   color-scheme: light;
+  scroll-padding-top: 4.75rem;
 }
 
 body {

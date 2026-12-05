@@ -70,6 +70,7 @@ export function DocumentsHome() {
           </p>
         </div>
         <p
+          role="status"
           aria-live="polite"
           className="flex items-center gap-2 text-xs text-muted"
         >
@@ -85,10 +86,10 @@ export function DocumentsHome() {
         </p>
       </header>
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
+      <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
         <section
           aria-labelledby="documents-heading"
-          className="flex flex-col gap-3"
+          className="flex min-w-0 flex-col gap-3"
         >
           <div className="flex items-baseline justify-between gap-3">
             <h2 id="documents-heading" className="text-sm font-semibold">
