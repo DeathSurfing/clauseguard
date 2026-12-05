@@ -32,7 +32,6 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html
       lang="en"
-      data-scroll-behavior="smooth"
       className={`${publicSans.variable} ${sourceSerif.variable}`}
     >
       <body className="flex min-h-dvh flex-col">
