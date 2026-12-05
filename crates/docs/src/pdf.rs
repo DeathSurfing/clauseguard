@@ -415,7 +415,16 @@ fn contents(annotation: &PdfAnnotation) -> String {
 }
 
 fn text_string(value: &str) -> Object {
-    Object::String(value.as_bytes().to_vec(), StringFormat::Literal)
+    if value.is_ascii() {
+        Object::String(value.as_bytes().to_vec(), StringFormat::Literal)
+    } else {
+        // PDF text strings are PDFDocEncoding unless they carry a UTF-16BE BOM.
+        let mut bytes = vec![0xFE, 0xFF];
+        for unit in value.encode_utf16() {
+            bytes.extend_from_slice(&unit.to_be_bytes());
+        }
+        Object::String(bytes, StringFormat::Hexadecimal)
+    }
 }
 
 fn real(value: f32) -> Object {

@@ -232,3 +232,28 @@ fn writes_a_highlight_annotation_and_preserves_page_text() {
     assert!(contents.contains("Liability cap"));
     assert!(contents.contains("Liability is capped at the fees paid."));
 }
+
+#[test]
+fn writes_non_ascii_annotation_contents_as_utf16() {
+    let mut hindi = annotation();
+    hindi.title = "\u{0926}\u{0947}\u{092f}\u{0924}\u{093e} \u{0915}\u{0940} \u{0938}\u{0940}\u{092e}\u{093e}".to_string();
+    hindi.replacement =
+        "\u{0926}\u{0947}\u{092f}\u{0924}\u{093e} \u{0938}\u{0940}\u{092e}\u{093f}\u{0924} \u{0939}\u{0948}\u{0964}".to_string();
+
+    let output =
+        apply_pdf_annotations(FIXTURE, &[hindi], &meta()).expect("annotation should be written");
+    let document = Document::load_mem(&output).expect("output should load");
+    let page_id = *document.get_pages().get(&1).expect("page 1");
+    let dictionaries = document
+        .get_page_annotations(page_id)
+        .expect("annotations should parse");
+    let contents = dictionaries[0].get(b"Contents").expect("contents");
+    let Object::String(bytes, _format) = contents else {
+        panic!("contents should be a string");
+    };
+    assert!(
+        bytes.starts_with(&[0xFE, 0xFF]),
+        "UTF-16BE must start with a byte-order mark"
+    );
+    assert!(bytes.len() > 10);
+}
