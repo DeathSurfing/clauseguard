@@ -1,0 +1,94 @@
+use std::{
+    env,
+    net::SocketAddr,
+    path::{Path, PathBuf},
+};
+
+use anyhow::{Context, Result};
+
+#[derive(Debug, Clone)]
+pub struct Config {
+    pub bind_addr: SocketAddr,
+    pub model_dir: PathBuf,
+    pub playbook_path: PathBuf,
+    pub model_required: bool,
+    pub device: String,
+    pub engine_threads: Option<u32>,
+    pub max_clauses: usize,
+    pub max_clause_chars: usize,
+    pub max_body_bytes: usize,
+}
+
+impl Config {
+    pub fn from_env() -> Result<Self> {
+        let bind_addr = env::var("BIND_ADDR")
+            .unwrap_or_else(|_| "0.0.0.0:8080".to_string())
+            .parse()
+            .context("BIND_ADDR must be a socket address such as 0.0.0.0:8080")?;
+
+        let model_dir = PathBuf::from(
+            env::var("MODEL_DIR").unwrap_or_else(|_| "/models/clauseguard-laya-indic".into()),
+        );
+        let playbook_path = PathBuf::from(
+            env::var("PLAYBOOK_PATH").unwrap_or_else(|_| "playbooks/indic_legal.yaml".to_string()),
+        );
+
+        if !playbook_path.is_file() {
+            anyhow::bail!(
+                "PLAYBOOK_PATH does not point to a file: {}",
+                playbook_path.display()
+            );
+        }
+
+        Ok(Self {
+            bind_addr,
+            model_dir,
+            playbook_path,
+            model_required: env_bool("MODEL_REQUIRED", true),
+            device: env::var("DEVICE")
+                .unwrap_or_else(|_| "cpu".to_string())
+                .to_ascii_lowercase(),
+            engine_threads: env_u32("ENGINE_THREADS")?,
+            max_clauses: env_usize("MAX_CLAUSES", 200)?,
+            max_clause_chars: env_usize("MAX_CLAUSE_CHARS", 12_000)?,
+            max_body_bytes: env_usize("MAX_BODY_BYTES", 5 * 1024 * 1024)?,
+        })
+    }
+
+    pub fn model_dir_display(&self) -> String {
+        display_path(&self.model_dir)
+    }
+}
+
+fn display_path(path: &Path) -> String {
+    path.to_string_lossy().into_owned()
+}
+
+fn env_bool(name: &str, default: bool) -> bool {
+    match env::var(name) {
+        Ok(value) => matches!(
+            value.trim().to_ascii_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        ),
+        Err(_) => default,
+    }
+}
+
+fn env_u32(name: &str) -> Result<Option<u32>> {
+    match env::var(name) {
+        Ok(value) if !value.trim().is_empty() => value
+            .parse()
+            .with_context(|| format!("{name} must be an unsigned integer"))
+            .map(Some),
+        _ => Ok(None),
+    }
+}
+
+fn env_usize(name: &str, default: usize) -> Result<usize> {
+    match env::var(name) {
+        Ok(value) if !value.trim().is_empty() => value
+            .parse()
+            .with_context(|| format!("{name} must be an unsigned integer")),
+        _ => Ok(default),
+    }
+}

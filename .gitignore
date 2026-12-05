@@ -1,22 +1,20 @@
-# Python
-__pycache__/
-*.py[cod]
-*.egg-info/
-.venv/
-venv/
-dist/
-build/
-.pytest_cache/
-.ruff_cache/
-.mypy_cache/
+# Rust
+/target/
+**/*.rs.bk
+
+# Local model artifacts. The runner mounts this directory; weights never enter git.
+/models/*
+!/models/README.md
+.cache/
+*.onnx
+*.onnx.data
+*.safetensors
+*.bin
+*.pt
 
 # Environment
 .env
 .env.*
-
-# Local reports
-clauseguard-report.*
-*.local.md
 
 # Editors
 .idea/

@@ -1,0 +1,13 @@
+target/
+.git/
+.gitignore
+models/
+.cache/
+*.onnx
+*.onnx.data
+*.safetensors
+*.pt
+*.bin
+.env
+.env.*
+.DS_Store

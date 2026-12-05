@@ -10,20 +10,27 @@ Do not open a public issue for a vulnerability.
 
 ## Scope
 
-The project will process untrusted documents and send selected text to a model
-provider. Reports about these areas are in scope:
+ClauseGuard processes untrusted contract text with a local ONNX model. Reports
+about these areas are in scope:
 
-- Prompt injection that changes a finding or makes the tool run an unintended
-  action.
-- Contract text that leaks to a destination the operator did not configure.
-- A parser crash or code execution caused by a malicious document.
+- Prompt injection in a clause that changes a decision, risk score, or review
+  route.
+- A malicious document that crashes the clause splitter, exhausts memory, or
+  bypasses the request limits.
+- A model or tokenizer artifact that executes code or reads files outside
+  `MODEL_DIR`.
+- Contract text leaking into logs, error messages, or an unintended destination.
 - A dependency with a known vulnerability.
 
 ## Data handling
 
-ClauseGuard will send contract text only to the provider endpoint the operator
-configures. The offline mode will make no network requests. The project will not
-add telemetry.
+Inference is local. The runner makes no outbound network request at request
+time. The operator supplies the model directory and playbook; the container
+mounts both read-only. Request bodies are not logged. The service does not
+include telemetry.
+
+If an operator places a reverse proxy or gateway in front of the runner, that
+component is outside this project's data-handling boundary.
 
 ## Supported versions
 
