@@ -4,10 +4,15 @@ import { useQuery } from "@tanstack/react-query";
 import { CircleX, Loader2 } from "lucide-react";
 
 import { getJob } from "@/lib/api";
-import { LANGUAGE_LABELS, type ReviewPayload } from "@/lib/types";
+import { LANGUAGE_LABELS, type AuditJob, type ReviewPayload } from "@/lib/types";
 
 import { Card, CardBody } from "../ui/card";
 import { Progress } from "../ui/progress";
+
+function rulesLabel(job: AuditJob | null): string {
+  if (!job) return "playbook queued";
+  return job.rules.length > 0 ? `${job.rules.length} rules` : "playbook";
+}
 
 export function AuditProgress({ payload }: { payload: ReviewPayload }) {
   const { document } = payload;
@@ -77,12 +82,7 @@ export function AuditProgress({ payload }: { payload: ReviewPayload }) {
                   : "Waiting for the audit job to start…"}
               </p>
               <p>
-                {document.clauseCount} clauses ·{" "}
-                {job
-                  ? job.rules.length > 0
-                    ? `${job.rules.length} rules`
-                    : "playbook"
-                  : "playbook queued"}
+                {document.clauseCount} clauses · {rulesLabel(job)}
               </p>
             </div>
           </>

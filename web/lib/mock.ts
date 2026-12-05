@@ -13,7 +13,6 @@ import type {
   Playbook,
   ReviewPayload,
   Risk,
-  StartAuditResponse,
 } from "./types";
 
 /**
@@ -524,41 +523,6 @@ export async function mockResolveConflict(
     return structuredClone(next);
   }
   throw new ApiError("not_found", `No clause ${clauseId}.`);
-}
-
-export async function mockStartAudit(
-  documentId: string,
-): Promise<StartAuditResponse> {
-  await delay(120);
-  const document = store.documents.find((item) => item.id === documentId);
-  const payload = store.payloads.get(documentId);
-  if (!document || !payload) {
-    throw new ApiError("not_found", `No document ${documentId}.`);
-  }
-  if (document.status === "auditing") {
-    throw new ApiError(
-      "audit_conflict",
-      "An audit is already running for this document.",
-    );
-  }
-  const job: AuditJob = {
-    id: `job_${newId()}`,
-    documentId,
-    kind: "audit",
-    status: "queued",
-    rules: MOCK_PLAYBOOK.rules.map((rule) => rule.id),
-    totalSteps: Math.max(1, payload.groups.length * MOCK_PLAYBOOK.rules.length),
-    doneSteps: 0,
-    errorCode: null,
-    errorMessage: null,
-    startedAt: null,
-    finishedAt: null,
-  };
-  store.jobs.set(job.id, job);
-  document.latestJobId = job.id;
-  payload.job = job;
-  simulateAudit(document, job);
-  return { jobId: job.id };
 }
 
 export async function mockUploadDocument(file: File): Promise<Document> {

@@ -51,6 +51,24 @@ function redlineFilename(filename: string, kind: DocumentKind): string {
   return `${stem}-redline${extension}`;
 }
 
+function exportDisabledReason({
+  mock,
+  blocked,
+  hasRedline,
+  acknowledged,
+}: {
+  mock: boolean;
+  blocked: boolean;
+  hasRedline: boolean;
+  acknowledged: boolean;
+}): string | undefined {
+  if (mock) return "Mock mode has no binary export.";
+  if (blocked) return "Resolve the conflicts first.";
+  if (!hasRedline) return "Accept or edit at least one redline first.";
+  if (!acknowledged) return "Accept the disclaimer first.";
+  return undefined;
+}
+
 export function ExportDialog({
   open,
   onClose,
@@ -67,15 +85,12 @@ export function ExportDialog({
   const hasRedline = summary.acceptedRedlines > 0;
   const conflicts = payload.groups.filter(hasUnresolvedConflict);
 
-  const disabledReason = USE_MOCK
-    ? "Mock mode has no binary export."
-    : blocked
-      ? "Resolve the conflicts first."
-      : !hasRedline
-        ? "Accept or edit at least one redline first."
-        : !acknowledged
-          ? "Accept the disclaimer first."
-          : undefined;
+  const disabledReason = exportDisabledReason({
+    mock: USE_MOCK,
+    blocked,
+    hasRedline,
+    acknowledged,
+  });
   const ready = disabledReason === undefined;
 
   useEffect(() => {

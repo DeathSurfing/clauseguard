@@ -31,10 +31,6 @@ export interface ApiDocumentSummary {
   created_at: string;
 }
 
-export interface ApiDocumentList {
-  documents: ApiDocumentSummary[];
-}
-
 export interface ApiJob {
   job_id: string;
   document_id: string;
@@ -43,12 +39,6 @@ export interface ApiJob {
   done: number;
   error: string | null;
   created_at: string;
-}
-
-export interface ApiStartAudit {
-  job_id: string;
-  status: ApiJobStatus;
-  total: number;
 }
 
 export interface ApiPdfRect {
@@ -141,8 +131,3 @@ export interface ApiPlaybook {
   rules: ApiRule[];
 }
 
-export interface ApiResolveOutcome {
-  clause_id: string;
-  accepted: string;
-  rejected: string[];
-}

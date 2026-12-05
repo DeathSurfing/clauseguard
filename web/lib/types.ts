@@ -1,7 +1,7 @@
-/**
+﻿/**
  * Domain types for the ClauseGuard review app.
  *
- * Mirrors `docs/product-spec.md` §7 (data model) and §8 (API). Every timestamp is an
+ * Mirrors `docs/product-spec.md` Â§7 (data model) and Â§8 (API). Every timestamp is an
  * ISO-8601 string because it crosses the JSON boundary. Fields marked "display" are
  * conveniences the API returns for rendering, not database columns.
  */
@@ -53,27 +53,6 @@ export interface Document {
   latestJobId: string | null;
   errorCode: string | null;
   errorMessage: string | null;
-}
-
-export type BlockKind = "paragraph" | "heading" | "table_cell" | "page";
-
-export interface BlockBox {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
-export interface DocumentBlock {
-  id: string;
-  documentId: string;
-  ordinal: number;
-  anchor: string;
-  kind: BlockKind;
-  text: string;
-  page: number | null;
-  bbox: BlockBox | null;
-  parentBlockId: string | null;
 }
 
 export interface Clause {
@@ -225,6 +204,3 @@ export interface ReviewPayload {
   groups: ClauseGroup[];
 }
 
-export interface StartAuditResponse {
-  jobId: string;
-}

@@ -23,7 +23,6 @@ import {
   mockListDocuments,
   mockPatchFinding,
   mockResolveConflict,
-  mockStartAudit,
   mockUploadDocument,
 } from "./mock";
 import type {
@@ -33,7 +32,6 @@ import type {
   FindingPatch,
   Playbook,
   ReviewPayload,
-  StartAuditResponse,
 } from "./types";
 
 /**
@@ -98,19 +96,6 @@ export async function uploadDocument(file: File): Promise<Document> {
 
   await saveLocalDocument(record);
   return toLocalDocument(record);
-}
-
-/** Mock mode only: the live adapter analyzes during upload. */
-export async function startAudit(
-  documentId: string,
-): Promise<StartAuditResponse> {
-  if (!USE_MOCK) {
-    throw new ApiError(
-      "unsupported",
-      "The live analysis runs during upload, so there is no separate audit step.",
-    );
-  }
-  return mockStartAudit(documentId);
 }
 
 export async function getJob(jobId: string): Promise<AuditJob> {
