@@ -9,7 +9,6 @@ import {
 } from "@/lib/review";
 import type { ClauseGroup } from "@/lib/types";
 
-import { DecisionBadge, RiskBadge } from "../status-badges";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Card, CardBody, CardHeader } from "../ui/card";
@@ -31,22 +30,13 @@ export function ClauseCard({ group, onOpenFindings }: ClauseCardProps) {
   return (
     <Card>
       <CardHeader>
-        <div>
+        <div className="min-w-0">
           <p className="text-[11px] font-medium uppercase tracking-wide text-muted">
             Clause {group.clause.ordinal}
           </p>
-          <h2 className="mt-0.5 text-lg font-semibold tracking-tight">
+          <h2 className="mt-0.5 text-xl font-semibold tracking-[-0.01em]">
             {group.clause.title ?? `Clause ${group.clause.ordinal}`}
           </h2>
-          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[10px] text-muted">
-            <span>
-              {page === undefined ? group.clause.anchorStart : `Page ${page + 1}`}
-            </span>
-            {page === undefined && group.clause.bodyAnchors.length > 1 ? (
-              <span>+{group.clause.bodyAnchors.length - 1} more paragraph</span>
-            ) : null}
-            <span>· {group.clause.charCount.toLocaleString()} characters</span>
-          </p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           {conflict ? (
@@ -60,41 +50,31 @@ export function ClauseCard({ group, onOpenFindings }: ClauseCardProps) {
               Redline ready
             </Badge>
           ) : null}
-          {open > 0 ? <Badge tone="neutral">{open} open</Badge> : null}
+          {open > 0 ? (
+            <Badge tone="neutral">{open} open</Badge>
+          ) : !conflict && !applied && group.findings.length > 0 ? (
+            <Badge tone="neutral">Reviewed</Badge>
+          ) : null}
+          {page !== undefined ? (
+            <Badge tone="neutral">Page {page + 1}</Badge>
+          ) : null}
         </div>
       </CardHeader>
 
       <CardBody className="flex flex-col gap-4">
-        <p className="font-serif text-[15px] leading-7 text-ink">
+        <p className="max-w-[68ch] font-serif text-[15px] leading-7 text-ink">
           {group.clause.text}
         </p>
 
-        {group.findings.length > 0 ? (
-          <ul className="divide-y divide-line border-t border-line">
-            {group.findings.map((finding) => (
-              <li
-                key={finding.id}
-                className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs"
-              >
-                <span className="min-w-0 flex-1 truncate font-medium text-ink-soft">
-                  {finding.ruleTitle}
-                </span>
-                <span className="flex flex-wrap items-center gap-1">
-                  <DecisionBadge decision={finding.decision} />
-                  <RiskBadge risk={finding.risk} />
-                </span>
-              </li>
-            ))}
-          </ul>
-        ) : (
+        {group.findings.length === 0 ? (
           <p className="flex items-center gap-1.5 rounded-md border border-line bg-panel-muted px-3 py-2 text-xs text-muted">
             <Info aria-hidden className="size-3.5" />
             No playbook findings for this clause.
           </p>
-        )}
+        ) : null}
 
         {conflict ? (
-          <p className="flex items-start gap-1.5 rounded-md border border-risk-high/30 bg-risk-high-soft px-3 py-2 text-xs leading-relaxed text-risk-high">
+          <p className="flex items-start gap-2 rounded-md border border-risk-high/30 bg-risk-high-soft px-3 py-2 text-xs leading-relaxed text-risk-high">
             <TriangleAlert
               aria-hidden
               className="mt-0.5 size-3.5 shrink-0"
@@ -117,14 +97,14 @@ export function ClauseCard({ group, onOpenFindings }: ClauseCardProps) {
               Accepted replacement
               {applied?.status === "edited" ? " (edited)" : ""}
             </h3>
-            <p className="mt-1.5 font-serif text-sm leading-relaxed text-ink">
+            <p className="mt-1.5 max-w-[68ch] font-serif text-sm leading-relaxed text-ink">
               {replacement}
             </p>
           </section>
         ) : null}
 
         {!applied && group.findings.length > 0 ? (
-          <p className="text-[11px] leading-relaxed text-muted">
+          <p className="text-xs leading-relaxed text-muted">
             A redline replaces the whole clause with the playbook fallback. It
             is not a span-level edit.
           </p>

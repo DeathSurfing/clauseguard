@@ -1,5 +1,6 @@
 "use client";
 
+import { ArrowRight, CircleCheck } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 
 import {
@@ -28,6 +29,8 @@ interface FindingPanelProps {
   onSaveEdit: (finding: Finding, text: string) => void;
   onResolve: (clauseId: string, findingId: string) => void;
   onAcceptAll: (group: ClauseGroup) => void;
+  onNext: () => void;
+  hasNext: boolean;
 }
 
 export function FindingPanel({
@@ -40,6 +43,8 @@ export function FindingPanel({
   onSaveEdit,
   onResolve,
   onAcceptAll,
+  onNext,
+  hasNext,
 }: FindingPanelProps) {
   const [choice, setChoice] = useState<string | null>(null);
   const acceptAllReasonId = useId();
@@ -69,7 +74,7 @@ export function FindingPanel({
   return (
     <Card
       aria-busy={pending || undefined}
-      className="flex flex-col xl:sticky xl:top-[4.75rem] xl:max-h-[calc(100dvh-6rem)] xl:overflow-hidden"
+      className="flex flex-col xl:sticky xl:top-20 xl:max-h-[calc(100dvh-6.5rem)] xl:overflow-hidden"
     >
       <div className="border-b border-line px-3 py-2.5">
         <div className="flex items-start justify-between gap-2">
@@ -84,20 +89,22 @@ export function FindingPanel({
                 : plural(group.findings.length, "finding")}
             </p>
           </div>
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => onAcceptAll(group)}
-            disabled={conflict || openCount === 0 || pending}
-            aria-describedby={conflict ? acceptAllReasonId : undefined}
-          >
-            Accept all
-          </Button>
+          {group.findings.length > 0 && openCount > 0 ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => onAcceptAll(group)}
+              disabled={conflict || pending}
+              aria-describedby={conflict ? acceptAllReasonId : undefined}
+            >
+              Accept all
+            </Button>
+          ) : null}
         </div>
         {conflict ? (
           <p
             id={acceptAllReasonId}
-            className="mt-2 text-[11px] leading-relaxed text-risk-high"
+            className="mt-2 text-xs leading-relaxed text-risk-high"
           >
             Accept all is disabled for this clause: choose one of the{" "}
             {candidates.length} redline candidates below.
@@ -137,7 +144,7 @@ export function FindingPanel({
           <p
             id="conflict-selection-help"
             aria-live="polite"
-            className="text-[11px] leading-relaxed text-muted"
+            className="text-xs leading-relaxed text-muted"
           >
             {chosen ? (
               <>
@@ -161,6 +168,21 @@ export function FindingPanel({
           >
             {pending ? "Applying…" : "Apply selected replacement"}
           </Button>
+        </div>
+      ) : null}
+
+      {!conflict && group.findings.length > 0 && openCount === 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line bg-panel px-3 py-2.5">
+          <p className="flex items-center gap-1.5 text-xs font-medium text-risk-low">
+            <CircleCheck aria-hidden className="size-4" />
+            All findings decided
+          </p>
+          {hasNext ? (
+            <Button size="sm" variant="secondary" onClick={onNext}>
+              Next open
+              <ArrowRight aria-hidden className="size-3.5" />
+            </Button>
+          ) : null}
         </div>
       ) : null}
     </Card>

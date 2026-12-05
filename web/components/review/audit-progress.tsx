@@ -88,7 +88,7 @@ export function AuditProgress({ payload }: { payload: ReviewPayload }) {
           </>
         )}
 
-        <p className="text-[11px] leading-relaxed text-muted">
+        <p className="text-xs leading-relaxed text-muted">
           This view refreshes automatically. You can leave this page and come
           back; the audit keeps running.
         </p>

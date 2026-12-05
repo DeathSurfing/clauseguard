@@ -19,6 +19,9 @@
 # Native Pdfium runtime library. Run scripts/fetch-pdfium.ps1 to restore it.
 /vendor/pdfium/
 
+# Local agent audit trails, screenshots, and decision logs
+/.audit/
+
 # Editors
 .idea/
 .vscode/

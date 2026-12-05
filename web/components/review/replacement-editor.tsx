@@ -40,7 +40,7 @@ export function ReplacementEditor({
       </label>
       <p
         id={helpId}
-        className="mt-0.5 text-[11px] leading-relaxed text-muted"
+        className="mt-0.5 text-xs leading-relaxed text-muted"
       >
         The whole clause is replaced. Saving marks this finding edited and
         counts it as accepted. Press Escape to cancel.

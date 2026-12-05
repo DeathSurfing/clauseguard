@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 const LINKS = [
   {
     href: "/",
-    label: "Documents",
+    label: "Contracts",
     isActive: (path: string) =>
       path === "/" || path.startsWith("/documents"),
   },

@@ -207,7 +207,7 @@ export function ExportDialog({
         ) : null}
 
         {!blocked && !hasRedline && !USE_MOCK ? (
-          <p className="rounded-md border border-line bg-panel-muted px-3 py-2 text-[11px] leading-relaxed text-muted">
+          <p className="rounded-md border border-line bg-panel-muted px-3 py-2 text-xs leading-relaxed text-muted">
             Accept or edit at least one redline to enable the export.
           </p>
         ) : null}
@@ -221,7 +221,7 @@ export function ExportDialog({
             type="checkbox"
             checked={acknowledged}
             onChange={(event) => setAcknowledged(event.target.checked)}
-            className="mt-0.5 size-3.5"
+            className="mt-0.5 size-4 accent-accent"
           />
           <span>
             I understand this is a review aid, not legal advice. A qualified
@@ -229,7 +229,7 @@ export function ExportDialog({
           </span>
         </label>
 
-        <p className="text-[11px] leading-relaxed text-muted">
+        <p className="text-xs leading-relaxed text-muted">
           {kind === "pdf"
             ? "The PDF highlights accepted redlines on the original pages without rewriting their text. Escalated clauses stay unmarked."
             : "The DOCX marks accepted redlines as native tracked changes authored by ClauseGuard. Escalated clauses stay unedited."}
@@ -238,14 +238,14 @@ export function ExportDialog({
         {error ? (
           <p
             role="alert"
-            className="rounded-md border border-risk-critical/30 bg-risk-critical-soft px-3 py-2 text-[11px] leading-relaxed text-risk-critical"
+            className="rounded-md border border-risk-critical/30 bg-risk-critical-soft px-3 py-2 text-xs leading-relaxed text-risk-critical"
           >
             {error}
           </p>
         ) : null}
 
         {USE_MOCK ? (
-          <p className="rounded-md border border-line bg-panel-muted px-3 py-2 text-[11px] leading-relaxed text-muted">
+          <p className="rounded-md border border-line bg-panel-muted px-3 py-2 text-xs leading-relaxed text-muted">
             Mock mode: the download button is disabled because no Rust backend
             is running. Decisions still persist in this browser session.
           </p>

@@ -30,7 +30,9 @@ async function upload(page: Page, file: string | {
 
 test("rejects an unsupported upload before calling the API", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Contracts" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Contracts", exact: true }),
+  ).toBeVisible();
   await upload(page, {
     name: "notes.txt",
     mimeType: "text/plain",
@@ -45,19 +47,24 @@ test("renders the playbook", async ({ page }) => {
   await page.goto("/rules");
   await expect(page.getByText("Liability cap").first()).toBeVisible();
   await expect(page.getByText("Employment non-compete").first()).toBeVisible();
-  await expect(page.getByText("Indian Contract Act, 1872").first()).toBeVisible();
+  await page.getByText("Citations (1)").first().click();
+  await expect(
+    page.getByText("Indian Contract Act, 1872").first(),
+  ).toBeVisible();
 });
 
 test("upload, analyze, decide, reload, export", async ({ page }) => {
   const errors = collectErrors(page);
 
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Contracts" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Contracts", exact: true }),
+  ).toBeVisible();
   await upload(page, fixture);
   await expect(page).toHaveURL(/\/documents\/[^/]+\/review/, {
     timeout: 60_000,
   });
-  await expect(page.getByText(/^\d+ accepted redlines$/)).toBeVisible({
+  await expect(page.getByText(/\d+ of \d+ clauses decided/)).toBeVisible({
     timeout: 60_000,
   });
   await expect(page.getByText("1. LIABILITY").first()).toBeVisible();
@@ -90,7 +97,7 @@ test("upload, analyze, decide, reload, export", async ({ page }) => {
 
   // The browser is the source of truth: decisions survive a reload.
   await page.reload();
-  await expect(page.getByText(/^\d+ accepted redlines$/)).toBeVisible({
+  await expect(page.getByText(/\d+ of \d+ clauses decided/)).toBeVisible({
     timeout: 60_000,
   });
   await expect(page.getByText("1. LIABILITY").first()).toBeVisible();
@@ -115,16 +122,20 @@ test("upload, analyze, decide, reload, export", async ({ page }) => {
   expect(download.suggestedFilename()).toMatch(/-redline\.docx$/);
 
   await page.getByRole("button", { name: "Cancel" }).click();
-  await page.getByRole("link", { name: /All documents/i }).click();
+  await page.getByRole("link", { name: /Back to contracts/i }).click();
   await expect(page.getByText("contract.docx").first()).toBeVisible();
 
-  page.on("dialog", (dialog) => {
-    void dialog.accept();
-  });
   await page.getByRole("button", { name: "Delete contract.docx" }).click();
-  await expect(page.getByText("No contracts yet")).toBeVisible();
+  const deleteDialog = page.getByRole("dialog", {
+    name: /Delete this contract/i,
+  });
+  await expect(deleteDialog).toBeVisible();
+  await deleteDialog
+    .getByRole("button", { name: "Delete contract" })
+    .click();
+  await expect(page.getByText("No reviews yet")).toBeVisible();
   await page.reload();
-  await expect(page.getByText("No contracts yet")).toBeVisible();
+  await expect(page.getByText("No reviews yet")).toBeVisible();
 
   expect(errors).toEqual([]);
 });
@@ -135,12 +146,14 @@ test("upload, review, and export a PDF with highlighted redlines", async ({
   const errors = collectErrors(page);
 
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Contracts" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Contracts", exact: true }),
+  ).toBeVisible();
   await upload(page, pdfFixture);
   await expect(page).toHaveURL(/\/documents\/[^/]+\/review/, {
     timeout: 60_000,
   });
-  await expect(page.getByText(/^\d+ accepted redlines$/)).toBeVisible({
+  await expect(page.getByText(/\d+ of \d+ clauses decided/)).toBeVisible({
     timeout: 60_000,
   });
   await expect(page.getByText("1. LIABILITY").first()).toBeVisible();

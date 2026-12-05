@@ -3,6 +3,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
   Download,
   FileText,
   Loader2,
@@ -10,7 +12,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { getFindings, patchFinding, resolveConflict } from "@/lib/api";
 import {
@@ -35,6 +37,8 @@ import {
 import { cn, plural } from "@/lib/utils";
 
 import { Button } from "../ui/button";
+import { Badge } from "../ui/badge";
+import { Progress } from "../ui/progress";
 import { AuditProgress } from "./audit-progress";
 import { ClauseCard } from "./clause-card";
 import { ClauseOutline } from "./clause-outline";
@@ -108,7 +112,11 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
         : pendingPane === "clause"
           ? clausePaneRef
           : findingsPaneRef;
-    target.current?.focus();
+    // On desktop all three panes are already on screen; scrolling the page to
+    // the focused pane hides the document header. On mobile the pane is the
+    // destination, so it must scroll into view.
+    const desktop = window.matchMedia("(min-width: 1280px)").matches;
+    target.current?.focus({ preventScroll: desktop });
     setPendingPane(null);
   }, [pendingPane, mobileTab, activeGroup?.clause.id]);
 
@@ -208,6 +216,9 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
     onSuccess: (next) => {
       setErrorAnnouncement("");
       queryClient.setQueryData<ReviewPayload>(queryKey, next);
+      // The resolved clause no longer matches a Conflicts filter. Return to the
+      // full list so the clause the user just fixed stays on screen.
+      setFilter("all");
       setAnnouncement(
         "Conflict resolved: one replacement accepted, the other rejected.",
       );
@@ -222,6 +233,78 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
 
   const pending = patchMutation.isPending || resolveMutation.isPending;
   const mutatePatch = patchMutation.mutate;
+
+  const selectClause = (clauseId: string, nextTab: MobileTab = "clause") => {
+    const group = groups.find((item) => item.clause.id === clauseId);
+    setSelectedClauseId(clauseId);
+    setEditingId(null);
+    setMobileTab(nextTab);
+    setPendingPane(nextTab);
+    if (group) {
+      setAnnouncement(
+        `Clause ${group.clause.ordinal}: ${
+          group.clause.title ?? `Clause ${group.clause.ordinal}`
+        }.`,
+      );
+    }
+  };
+
+  const changeFilter = (next: ReviewFilter) => {
+    setFilter(next);
+    const count = groups.filter((group) => matchesFilter(group, next)).length;
+    const label =
+      REVIEW_FILTERS.find((item) => item.value === next)?.label ?? next;
+    setAnnouncement(
+      next === "all"
+        ? `Showing all ${plural(count, "clause")}.`
+        : `${plural(count, "clause")} ${count === 1 ? "matches" : "match"} ${label}.`,
+    );
+  };
+
+  // The next clause with an open finding, in document order after the current
+  // one and wrapping. Returns null when the current clause is the only open
+  // clause left.
+  const findNextOpen = useCallback(() => {
+    if (groups.length === 0) return null;
+    const start = activeGroup
+      ? groups.findIndex((group) => group.clause.id === activeGroup.clause.id)
+      : -1;
+    const ordered = [
+      ...groups.slice(start + 1),
+      ...groups.slice(0, start + 1),
+    ];
+    const next =
+      ordered.find((group) =>
+        group.findings.some((finding) => finding.status === "open"),
+      ) ?? null;
+    if (!next) return null;
+    if (activeGroup && next.clause.id === activeGroup.clause.id) return null;
+    return next;
+  }, [groups, activeGroup]);
+
+  const goToNextOpen = () => {
+    const next = findNextOpen();
+    if (!next) {
+      setAnnouncement("No open clauses remain.");
+      return;
+    }
+    if (!visibleGroups.some((group) => group.clause.id === next.clause.id)) {
+      setFilter("all");
+    }
+    selectClause(next.clause.id, "findings");
+  };
+
+  const firstConflict = groups.find(hasUnresolvedConflict) ?? null;
+  const goToFirstConflict = () => {
+    if (!firstConflict) return;
+    setFilter("conflicts");
+    selectClause(firstConflict.clause.id, "findings");
+  };
+
+  const decidedCount = groups.filter((group) =>
+    group.findings.every((finding) => finding.status !== "open"),
+  ).length;
+  const nextOpen = findNextOpen();
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -268,6 +351,13 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
             }.`,
           );
         }
+        return;
+      }
+
+      if (key === "n") {
+        if (event.repeat) return;
+        event.preventDefault();
+        goToNextOpen();
         return;
       }
 
@@ -321,6 +411,7 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
     exportOpen,
     pending,
     mutatePatch,
+    goToNextOpen,
   ]);
 
   if (query.isLoading) {
@@ -363,41 +454,14 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
           </Button>
           <Link
             href="/"
-            className="inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium text-ink-soft hover:bg-sunken"
+            className="inline-flex h-8 items-center rounded-md px-2.5 text-xs font-medium text-ink-soft hover:bg-sunken"
           >
-            Back to documents
+            Back to contracts
           </Link>
         </div>
       </div>
     );
   }
-
-  const selectClause = (clauseId: string, nextTab: MobileTab = "clause") => {
-    const group = groups.find((item) => item.clause.id === clauseId);
-    setSelectedClauseId(clauseId);
-    setEditingId(null);
-    setMobileTab(nextTab);
-    setPendingPane(nextTab);
-    if (group) {
-      setAnnouncement(
-        `Clause ${group.clause.ordinal}: ${
-          group.clause.title ?? `Clause ${group.clause.ordinal}`
-        }.`,
-      );
-    }
-  };
-
-  const changeFilter = (next: ReviewFilter) => {
-    setFilter(next);
-    const count = groups.filter((group) => matchesFilter(group, next)).length;
-    const label =
-      REVIEW_FILTERS.find((item) => item.value === next)?.label ?? next;
-    setAnnouncement(
-      next === "all"
-        ? `Showing all ${plural(count, "clause")}.`
-        : `${plural(count, "clause")} ${count === 1 ? "matches" : "match"} ${label}.`,
-    );
-  };
 
   const applyStatus = (
     finding: Finding,
@@ -464,10 +528,10 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
         <h1 className="sr-only">{payload.document.filename}</h1>
         <Link
           href="/"
-          className="inline-flex min-h-6 w-fit items-center gap-1 rounded-sm px-1 text-xs font-medium text-muted hover:text-ink"
+          className="inline-flex min-h-7 w-fit items-center gap-1.5 rounded-md px-1 text-xs font-medium text-muted hover:text-ink"
         >
           <ArrowLeft aria-hidden className="size-3.5" />
-          All documents
+          Contracts
         </Link>
         <AuditProgress payload={payload} />
       </div>
@@ -489,50 +553,61 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
       </p>
 
       <header className="flex flex-col gap-3">
-        <Link
-          href="/"
-          className="inline-flex min-h-6 w-fit items-center gap-1 rounded-sm px-1 text-xs font-medium text-muted hover:text-ink"
-        >
-          <ArrowLeft aria-hidden className="size-3.5" />
-          All documents
-        </Link>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Link
+            href="/"
+            className="inline-flex min-h-7 w-fit items-center gap-1.5 rounded-md px-1 text-xs font-medium text-muted hover:text-ink"
+          >
+            <ArrowLeft aria-hidden className="size-3.5" />
+            Back to contracts
+          </Link>
+          <p className="hidden items-center gap-1.5 text-xs text-muted sm:flex">
+            <Lock aria-hidden className="size-3.5" />
+            Stored in this browser
+          </p>
+        </div>
 
-        <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
-            <h1 className="flex items-center gap-2 text-xl font-semibold tracking-tight">
-              <FileText aria-hidden className="size-5 shrink-0 text-muted" />
-              <span className="truncate">{payload.document.filename}</span>
+            <h1 className="flex items-start gap-2.5 text-[22px] font-semibold leading-tight tracking-[-0.02em] md:text-[26px]">
+              <FileText
+                aria-hidden
+                className="mt-1 size-5 shrink-0 text-muted"
+              />
+              <span className="break-words">{payload.document.filename}</span>
             </h1>
-            <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
-              <span>{LANGUAGE_LABELS[payload.document.language]}</span>
-              <span aria-hidden>·</span>
-              <span>
+            <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+              <Badge tone="neutral">
+                {LANGUAGE_LABELS[payload.document.language]}
+              </Badge>
+              <Badge
+                tone={
+                  /on-device/i.test(
+                    payload.model === "laya-rl-agent"
+                      ? "Laya base"
+                      : payload.model,
+                  )
+                    ? "accent"
+                    : "neutral"
+                }
+              >
                 {payload.model === "laya-rl-agent"
                   ? "Laya base"
                   : payload.model === "fake-inference"
                     ? "Fake model"
                     : payload.model}
-              </span>
-              <span aria-hidden>·</span>
-              <span>Playbook v{payload.playbook.version}</span>
-              <span aria-hidden>·</span>
-              <span>{plural(summary.clauseCount, "clause")}</span>
-              <span aria-hidden>·</span>
-              <span>{summary.openCount} open</span>
-              <span aria-hidden>·</span>
-              <span>{summary.acceptedRedlines} accepted redlines</span>
-              {summary.editedCount > 0 ? (
-                <>
-                  <span aria-hidden>·</span>
-                  <span>{summary.editedCount} edited</span>
-                </>
-              ) : null}
-            </p>
+              </Badge>
+              <Badge tone="neutral">Playbook v{payload.playbook.version}</Badge>
+              <Badge tone="neutral">
+                {plural(summary.clauseCount, "clause")}
+              </Badge>
+            </div>
           </div>
 
-          <div className="flex flex-col items-end gap-1">
+          <div className="flex flex-row items-center gap-3 sm:flex-col sm:items-end sm:gap-1.5">
             <Button
               variant="primary"
+              className="w-auto"
               onClick={() => setExportOpen(true)}
               disabled={summary.conflictCount > 0}
               aria-describedby={
@@ -542,40 +617,91 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
               <Download aria-hidden className="size-4" />
               Export redline
             </Button>
-            <p className="text-[11px] text-muted">
+            <p className="text-xs text-muted">
               {payload.document.kind === "pdf"
-                ? "PDF with highlighted redlines"
-                : "DOCX with native tracked changes"}
+                ? "Highlighted PDF"
+                : "Native tracked changes"}
             </p>
           </div>
         </div>
 
         {summary.conflictCount > 0 ? (
-          <p
-            id="export-blocked"
-            className="flex items-start gap-1.5 rounded-md border border-risk-high/30 bg-risk-high-soft px-3 py-2 text-xs leading-relaxed text-risk-high"
-          >
-            <Lock aria-hidden className="mt-0.5 size-3.5 shrink-0" />
-            <span>
-              <strong>Export blocked.</strong> Resolve{" "}
-              {plural(summary.conflictCount, "clause conflict")} below. Each
-              conflicted clause needs one chosen replacement.
-            </span>
-          </p>
+          <div className="flex flex-col gap-2 rounded-lg border border-risk-high/30 bg-risk-high-soft px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <p
+              id="export-blocked"
+              className="flex items-start gap-2 text-xs leading-relaxed text-risk-high"
+            >
+              <Lock aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+              <span>
+                <strong>Export blocked.</strong> Resolve{" "}
+                {plural(summary.conflictCount, "clause conflict")} before
+                exporting.
+              </span>
+            </p>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={goToFirstConflict}
+              className="shrink-0 self-start sm:self-auto"
+            >
+              Open conflict
+              <ArrowRight aria-hidden className="size-3.5" />
+            </Button>
+          </div>
         ) : null}
       </header>
+
+      <div className="rounded-lg border border-line bg-panel px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-medium text-ink">
+            {decidedCount} of {plural(summary.clauseCount, "clause")} decided
+          </p>
+          {nextOpen ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={goToNextOpen}
+              className="h-7"
+            >
+              Next open
+              <ArrowRight aria-hidden className="size-3.5" />
+            </Button>
+          ) : summary.openCount === 0 && summary.acceptedRedlines > 0 ? (
+            <p className="flex items-center gap-1.5 text-xs font-medium text-risk-low">
+              <CheckCircle2 aria-hidden className="size-4" />
+              Ready to export
+            </p>
+          ) : null}
+        </div>
+        <Progress
+          value={decidedCount}
+          max={summary.clauseCount}
+          label="Review progress"
+          className="mt-2 h-1.5"
+        />
+        <p className="mt-1.5 text-xs tabular-nums text-muted">
+          {summary.openCount === 0
+            ? "All findings decided"
+            : `${plural(summary.openCount, "finding")} open`}
+          {" · "}
+          {plural(summary.acceptedRedlines, "accepted redline")}
+        </p>
+      </div>
 
       <div className="xl:hidden">
         <PaneSwitcher
           label="Review panes"
           items={paneItems}
           value={mobileTab}
-          onChange={setMobileTab}
+          onChange={(tab) => {
+            setMobileTab(tab);
+            setPendingPane(tab);
+          }}
           idPrefix="review-panel"
         />
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[248px_minmax(0,1fr)_400px] xl:items-start">
+      <div className="grid gap-4 xl:grid-cols-[240px_minmax(0,1fr)_392px] xl:items-start">
         <section
           ref={outlinePaneRef}
           id="review-panel-outline"
@@ -658,6 +784,8 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
             onAcceptAll={(group) => {
               void acceptAll(group);
             }}
+            onNext={goToNextOpen}
+            hasNext={Boolean(nextOpen)}
           />
         </section>
       </div>

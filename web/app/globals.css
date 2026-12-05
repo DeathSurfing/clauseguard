@@ -1,35 +1,41 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-public-sans), ui-sans-serif, system-ui, sans-serif;
   --font-serif: var(--font-source-serif), Georgia, "Times New Roman", serif;
 
-  --color-canvas: #f5f4f0;
+  --color-canvas: #f3f2ee;
   --color-panel: #ffffff;
-  --color-panel-muted: #faf9f6;
-  --color-sunken: #eeebe4;
-  --color-ink: #17191f;
-  --color-ink-soft: #3c414c;
-  --color-muted: #5f6574;
-  --color-line: #e2ded6;
-  --color-line-strong: #c9c4ba;
-  --color-accent: #1e4a74;
-  --color-accent-ink: #163a5d;
-  --color-accent-soft: #e9f0f7;
+  --color-panel-muted: #f8f7f3;
+  --color-sunken: #eae7df;
+  --color-ink: #15171c;
+  --color-ink-soft: #3a404b;
+  --color-muted: #59606f;
+  --color-line: #e3dfd6;
+  --color-line-strong: #c7c1b5;
+  --color-accent: #1c4a73;
+  --color-accent-ink: #143a5b;
+  --color-accent-soft: #e8f0f7;
 
-  --color-risk-low: #1c6b45;
-  --color-risk-low-soft: #e7f3ec;
-  --color-risk-medium: #8a5c00;
-  --color-risk-medium-soft: #fbf0d5;
-  --color-risk-high: #a4490b;
-  --color-risk-high-soft: #fbeade;
-  --color-risk-critical: #97201f;
-  --color-risk-critical-soft: #f9e7e6;
+  --color-risk-low: #17623f;
+  --color-risk-low-soft: #e6f2ea;
+  --color-risk-medium: #855800;
+  --color-risk-medium-soft: #faeed3;
+  --color-risk-high: #9c450a;
+  --color-risk-high-soft: #fbe8dc;
+  --color-risk-critical: #94201f;
+  --color-risk-critical-soft: #f8e5e4;
 }
 
 html {
   color-scheme: light;
-  scroll-padding-top: 4.75rem;
+  scroll-padding-top: 5rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
 }
 
 body {
@@ -38,6 +44,16 @@ body {
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
 }
 
 ::selection {
@@ -58,7 +74,7 @@ dialog {
 }
 
 dialog::backdrop {
-  background: rgb(23 25 31 / 0.45);
+  background: rgb(21 23 28 / 0.48);
 }
 
 @media (prefers-reduced-motion: reduce) {

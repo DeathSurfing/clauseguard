@@ -62,7 +62,8 @@ export function FindingCard({
   // The editor unmounts on save or cancel; return focus to the card instead
   // of letting it fall back to the document body.
   useEffect(() => {
-    if (wasEditing.current && !editing) articleRef.current?.focus();
+    if (wasEditing.current && !editing)
+      articleRef.current?.focus({ preventScroll: true });
     wasEditing.current = editing;
   }, [editing]);
 
@@ -70,7 +71,9 @@ export function FindingCard({
   // activated. Keep focus on the finding so keyboard users do not lose place.
   const act = (status: FindingStatus) => {
     onStatus(status);
-    requestAnimationFrame(() => articleRef.current?.focus());
+    requestAnimationFrame(() =>
+      articleRef.current?.focus({ preventScroll: true }),
+    );
   };
 
   return (
@@ -95,7 +98,7 @@ export function FindingCard({
               <span className="font-mono">{finding.ruleId}</span>
               <span>· {finding.issue}</span>
               <span>
-                · model confidence {percent(finding.confidence)}
+                · {percent(finding.confidence)} confidence
                 <span className="sr-only">, a model score, not accuracy</span>
               </span>
             </p>
@@ -136,11 +139,11 @@ export function FindingCard({
               name={`conflict-${finding.clauseId}`}
               checked={chosen}
               onChange={onChoose}
-              className="mt-0.5 size-3.5"
+              className="mt-0.5 size-6 shrink-0 accent-accent"
             />
             <span>
               <span className="block font-medium">Choose this replacement</span>
-              <span className="mt-0.5 block text-[11px] text-muted">
+              <span className="mt-0.5 block text-xs text-muted">
                 Selecting it rejects the other redline candidate on this
                 clause.
               </span>
@@ -153,7 +156,7 @@ export function FindingCard({
             <h4 className="text-[10px] font-medium uppercase tracking-wide text-muted">
               Requirement
             </h4>
-            <p className="mt-0.5 text-xs leading-relaxed text-ink-soft">
+            <p className="mt-0.5 text-[13px] leading-relaxed text-ink-soft">
               {rule.requirement.en}
             </p>
           </section>
@@ -164,11 +167,11 @@ export function FindingCard({
             <h4 className="text-[10px] font-medium uppercase tracking-wide text-muted">
               Proposed replacement
             </h4>
-            <p className="mt-0.5 rounded-md border border-line bg-panel-muted px-2.5 py-2 font-serif text-[13px] leading-relaxed text-ink">
+            <p className="mt-0.5 rounded-md border border-line bg-panel-muted px-2.5 py-2 font-serif text-sm leading-relaxed text-ink">
               {replacement}
             </p>
-            <details className="mt-2" open={!conflict}>
-              <summary className="-my-1 inline-flex min-h-6 cursor-pointer items-center py-1 text-[11px] font-medium text-accent-ink">
+            <details className="mt-2">
+              <summary className="-my-1 inline-flex min-h-6 cursor-pointer items-center py-1 text-xs font-medium text-accent-ink">
                 Word-level diff
               </summary>
               <DiffView
@@ -177,14 +180,14 @@ export function FindingCard({
                 replacement={replacement}
               />
             </details>
-            <p className="mt-1.5 text-[10px] text-muted">
+            <p className="mt-1.5 text-xs text-muted">
               Whole-clause replacement from the playbook fallback.
             </p>
           </section>
         ) : null}
 
         {isRedline && !replacement ? (
-          <p className="rounded-md border border-risk-medium/30 bg-risk-medium-soft px-2.5 py-2 text-[11px] leading-relaxed text-risk-medium">
+          <p className="rounded-md border border-risk-medium/30 bg-risk-medium-soft px-2.5 py-2 text-xs leading-relaxed text-risk-medium">
             No fallback text was snapshotted for this finding. Reject it, or
             escalate the clause for lawyer review.
           </p>
@@ -207,7 +210,7 @@ export function FindingCard({
             {finding.citations.map((citation) => (
               <li
                 key={`${citation.instrument}-${citation.provision}`}
-                className="text-[11px] leading-relaxed"
+                className="text-xs leading-relaxed"
               >
                 <span className="font-medium text-ink">
                   {citation.instrument}
