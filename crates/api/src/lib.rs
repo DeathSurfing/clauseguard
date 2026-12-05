@@ -154,7 +154,6 @@ pub async fn run() -> Result<()> {
         config: Arc::new(config),
         documents: Arc::new(DocumentStore::new()),
         jobs: Arc::new(JobStore::new()),
-        analysis_slots: Arc::new(tokio::sync::Semaphore::new(1)),
         pdfium,
         model_error,
         started: Instant::now(),

@@ -24,6 +24,10 @@ use crate::audit::AuditProgress;
 /// immediately, so this is only a safety net against leaked memory.
 const JOB_TTL: Duration = Duration::from_secs(30 * 60);
 
+/// A running job whose browser stopped polling is cancelled after this long.
+/// It frees the model without waiting for the full TTL.
+const IDLE_TIMEOUT: Duration = Duration::from_secs(2 * 60);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum JobStatus {
@@ -71,6 +75,7 @@ struct Job {
     result: Option<serde_json::Value>,
     error: Option<String>,
     created: Instant,
+    last_seen: Instant,
     cancel: Arc<AtomicBool>,
 }
 
@@ -95,6 +100,7 @@ impl JobStore {
             result: None,
             error: None,
             created: Instant::now(),
+            last_seen: Instant::now(),
             cancel: Arc::clone(&cancel),
         };
         self.lock().insert(job_id, job);
@@ -141,8 +147,10 @@ impl JobStore {
     }
 
     pub fn view(&self, job_id: Uuid) -> Option<JobView> {
-        let jobs = self.lock();
-        let job = jobs.get(&job_id)?;
+        self.prune();
+        let mut jobs = self.lock();
+        let job = jobs.get_mut(&job_id)?;
+        job.last_seen = Instant::now();
         Some(JobView {
             job_id,
             status: job.status,
@@ -152,8 +160,18 @@ impl JobStore {
         })
     }
 
+    /// Drop expired jobs and cancel running ones whose browser stopped polling.
     fn prune(&self) {
-        self.lock().retain(|_, job| job.created.elapsed() < JOB_TTL);
+        let now = Instant::now();
+        let mut jobs = self.lock();
+        jobs.retain(|_, job| now.duration_since(job.created) < JOB_TTL);
+        for job in jobs.values_mut() {
+            if job.status == JobStatus::Running && now.duration_since(job.last_seen) >= IDLE_TIMEOUT
+            {
+                job.cancel.store(true, Ordering::Relaxed);
+                job.status = JobStatus::Cancelled;
+            }
+        }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<Uuid, Job>> {

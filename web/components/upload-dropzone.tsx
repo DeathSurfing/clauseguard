@@ -16,7 +16,6 @@ import {
   USE_MOCK,
   type AnalysisProgress,
 } from "@/lib/api";
-import { ApiError } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 
 import { Button } from "./ui/button";
@@ -46,9 +45,6 @@ function analysisPercent(progress: AnalysisProgress | null): number {
 }
 
 function uploadError(error: unknown): string {
-  if (error instanceof ApiError && error.code === "analysis_busy") {
-    return "Another analysis is already running. Wait for it to finish, then upload again.";
-  }
   return error instanceof Error
     ? error.message
     : "The upload failed. Try again.";

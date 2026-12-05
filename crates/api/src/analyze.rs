@@ -98,26 +98,13 @@ pub async fn analyze_start(
         ));
     }
 
-    // The ONNX engine runs one analysis at a time. Rejecting a second job is
-    // clearer than queueing work that makes both callers wait.
-    let permit = state
-        .analysis_slots
-        .clone()
-        .try_acquire_owned()
-        .map_err(|_| {
-            ApiError::coded(
-                StatusCode::TOO_MANY_REQUESTS,
-                "analysis_busy",
-                "Another analysis is already running. Try again when it finishes.",
-            )
-        })?;
-
+    // Every analysis is independent. An abandoned browser tab cannot hold a
+    // global slot: its job is cancelled once it stops polling.
     let (job_id, cancel) = state.jobs.create();
     let task_state = state.clone();
     let jobs = state.jobs.clone();
     let pdfium = state.pdfium.clone();
     tokio::task::spawn_blocking(move || {
-        let _permit = permit;
         let mut observer = |progress: AuditProgress| {
             if cancel.load(Ordering::Relaxed) {
                 return false;

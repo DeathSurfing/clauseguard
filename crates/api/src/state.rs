@@ -17,8 +17,6 @@ pub struct AppState {
     pub documents: Arc<DocumentStore>,
     /// Long analyses run off the request thread; the browser polls this table.
     pub jobs: Arc<JobStore>,
-    /// One model call at a time keeps CPU and memory predictable.
-    pub analysis_slots: Arc<tokio::sync::Semaphore>,
     /// Native Pdfium bindings. `None` keeps DOCX working when the DLL is
     /// missing; PDF routes then answer `503 pdf_unavailable`.
     pub pdfium: Option<Arc<Pdfium>>,

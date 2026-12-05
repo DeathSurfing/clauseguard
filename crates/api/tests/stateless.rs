@@ -62,7 +62,6 @@ fn test_app_with_limit(max_upload_bytes: usize) -> Router {
         config: Arc::new(config(max_upload_bytes)),
         documents: Arc::new(DocumentStore::new()),
         jobs: Arc::new(clauseguard_runner::jobs::JobStore::new()),
-        analysis_slots: Arc::new(tokio::sync::Semaphore::new(1)),
         pdfium: None,
         model_error: None,
         started: Instant::now(),
@@ -345,6 +344,51 @@ async fn analyze_job_returns_a_result_without_holding_the_request_open() {
         }
     }
     panic!("analysis job did not finish");
+}
+
+#[tokio::test]
+async fn two_analyze_jobs_start_without_a_global_slot() {
+    let app = test_app();
+    let mut job_ids = Vec::new();
+    for _ in 0..2 {
+        let (status, started) = send(
+            &app,
+            multipart_request("/v1/analyze/jobs", "contract.docx", &two_clause_docx(), &[]),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::ACCEPTED,
+            "a second analysis must not be rejected: {started}"
+        );
+        job_ids.push(
+            started["job_id"]
+                .as_str()
+                .expect("job_id should be a string")
+                .to_string(),
+        );
+    }
+
+    for job_id in job_ids {
+        let mut finished = false;
+        for _ in 0..200 {
+            let request = Request::builder()
+                .uri(format!("/v1/analyze/jobs/{job_id}"))
+                .body(Body::empty())
+                .expect("request should build");
+            let (status, job) = send(&app, request).await;
+            assert_eq!(status, StatusCode::OK);
+            match job["status"].as_str().expect("status should be a string") {
+                "succeeded" => {
+                    finished = true;
+                    break;
+                }
+                "failed" => panic!("analysis job failed: {job}"),
+                _ => tokio::time::sleep(std::time::Duration::from_millis(10)).await,
+            }
+        }
+        assert!(finished, "job {job_id} did not finish");
+    }
 }
 
 #[tokio::test]

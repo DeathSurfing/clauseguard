@@ -66,8 +66,9 @@ curl -fsS -X POST https://redline.lexcontra.com/backend/v1/analyze/jobs \
 curl -fsS https://redline.lexcontra.com/backend/v1/analyze/jobs/<job_id>
 ```
 
-Poll until `status` is `succeeded`; `result` is the analyze response. A 429
-with code `analysis_busy` means another analysis is running.
+Poll until `status` is `succeeded`; `result` is the analyze response. Jobs are
+independent and ephemeral. A job whose browser stops polling is cancelled
+after two minutes, and a finished job expires after thirty minutes.
 
 ## Swap in the legal checkpoint
 
