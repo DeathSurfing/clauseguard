@@ -98,7 +98,7 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
     }: {
       findingId: string;
       patch: FindingPatch;
-    }) => patchFinding(findingId, patch),
+    }) => patchFinding(documentId, findingId, patch),
     onMutate: async ({ findingId, patch }) => {
       await queryClient.cancelQueries({ queryKey });
       const previous = queryClient.getQueryData<ReviewPayload>(queryKey);

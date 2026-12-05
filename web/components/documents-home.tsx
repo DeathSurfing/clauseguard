@@ -3,17 +3,20 @@
 import { useQuery } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 
-import { listDocuments } from "@/lib/api";
+import { listDocuments, USE_MOCK } from "@/lib/api";
 import { plural } from "@/lib/utils";
 
 import { DocumentList } from "./document-list";
 import { UploadDropzone } from "./upload-dropzone";
 
 export function DocumentsHome() {
+  // Local-first: the list is IndexedDB, so live mode needs no polling. Mock
+  // mode keeps its simulated audit polling so progress still advances.
   const query = useQuery({
     queryKey: ["documents"],
     queryFn: listDocuments,
     refetchInterval: (current) => {
+      if (!USE_MOCK) return false;
       const documents = current.state.data;
       const busy = documents?.some(
         (document) =>

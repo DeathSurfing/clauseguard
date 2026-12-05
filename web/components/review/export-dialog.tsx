@@ -1,14 +1,14 @@
 "use client";
 
-import { Download, Lock } from "lucide-react";
+import { Download, Loader2, Lock } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 
-import { documentExportUrl, USE_MOCK } from "@/lib/api";
+import { exportDocument, USE_MOCK } from "@/lib/api";
 import { hasUnresolvedConflict, type ReviewSummary } from "@/lib/review";
 import type { ReviewPayload } from "@/lib/types";
 import { cn, plural } from "@/lib/utils";
 
-import { Button, buttonVariants } from "../ui/button";
+import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
 
 interface ExportDialogProps {
@@ -43,6 +43,13 @@ function Stat({
   );
 }
 
+function redlineFilename(filename: string): string {
+  const stem = filename.toLowerCase().endsWith(".docx")
+    ? filename.slice(0, -5)
+    : filename;
+  return `${stem}-redline.docx`;
+}
+
 export function ExportDialog({
   open,
   onClose,
@@ -51,14 +58,53 @@ export function ExportDialog({
   onSelectClause,
 }: ExportDialogProps) {
   const [acknowledged, setAcknowledged] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const disclaimerId = useId();
   const blocked = summary.conflictCount > 0;
+  const hasRedline = summary.acceptedRedlines > 0;
   const conflicts = payload.groups.filter(hasUnresolvedConflict);
-  const ready = acknowledged && !blocked && !USE_MOCK;
+
+  const disabledReason = USE_MOCK
+    ? "Mock mode has no binary export."
+    : blocked
+      ? "Resolve the conflicts first."
+      : !hasRedline
+        ? "Accept or edit at least one redline first."
+        : !acknowledged
+          ? "Accept the disclaimer first."
+          : undefined;
+  const ready = disabledReason === undefined;
 
   useEffect(() => {
-    if (!open) setAcknowledged(false);
+    if (!open) {
+      setAcknowledged(false);
+      setError(null);
+    }
   }, [open]);
+
+  const download = async () => {
+    setExporting(true);
+    setError(null);
+    try {
+      const blob = await exportDocument(payload.document.id);
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = redlineFilename(payload.document.filename);
+      anchor.click();
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 0);
+    } catch (exportError) {
+      setError(
+        exportError instanceof Error
+          ? exportError.message
+          : "The export failed. Try again.",
+      );
+    } finally {
+      setExporting(false);
+    }
+  };
 
   return (
     <Dialog
@@ -71,30 +117,21 @@ export function ExportDialog({
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          {ready ? (
-            <a
-              href={documentExportUrl(payload.document.id)}
-              className={buttonVariants({ variant: "primary" })}
-            >
+          <Button
+            variant="primary"
+            disabled={!ready || exporting}
+            onClick={() => {
+              void download();
+            }}
+            title={disabledReason}
+          >
+            {exporting ? (
+              <Loader2 aria-hidden className="size-4 animate-spin" />
+            ) : (
               <Download aria-hidden className="size-4" />
-              Download .docx
-            </a>
-          ) : (
-            <Button
-              variant="primary"
-              disabled
-              title={
-                USE_MOCK
-                  ? "Mock mode has no binary export."
-                  : blocked
-                    ? "Resolve the conflicts first."
-                    : "Accept the disclaimer first."
-              }
-            >
-              <Download aria-hidden className="size-4" />
-              Download .docx
-            </Button>
-          )}
+            )}
+            {exporting ? "Exporting…" : "Download .docx"}
+          </Button>
         </>
       }
     >
@@ -143,6 +180,12 @@ export function ExportDialog({
           </div>
         ) : null}
 
+        {!blocked && !hasRedline && !USE_MOCK ? (
+          <p className="rounded-md border border-line bg-panel-muted px-3 py-2 text-[11px] leading-relaxed text-muted">
+            Accept or edit at least one redline to enable the export.
+          </p>
+        ) : null}
+
         <label
           htmlFor={disclaimerId}
           className="flex items-start gap-2 rounded-md border border-line bg-panel-muted px-3 py-2.5 text-xs leading-relaxed text-ink-soft"
@@ -164,6 +207,15 @@ export function ExportDialog({
           The DOCX marks accepted redlines as native tracked changes authored
           by ClauseGuard. Escalated clauses stay unedited.
         </p>
+
+        {error ? (
+          <p
+            role="alert"
+            className="rounded-md border border-risk-critical/30 bg-risk-critical-soft px-3 py-2 text-[11px] leading-relaxed text-risk-critical"
+          >
+            {error}
+          </p>
+        ) : null}
 
         {USE_MOCK ? (
           <p className="rounded-md border border-line bg-panel-muted px-3 py-2 text-[11px] leading-relaxed text-muted">

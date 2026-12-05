@@ -1,4 +1,5 @@
 import type {
+  ApiAnalyzeResponse,
   ApiClause,
   ApiDocumentSummary,
   ApiFinding,
@@ -9,6 +10,7 @@ import type {
 import type {
   AuditJob,
   Clause,
+  ClauseGroup,
   Document,
   DocumentStatus,
   Finding,
@@ -135,6 +137,35 @@ export function mapPlaybook(raw: ApiPlaybook): Playbook {
       fallback: rule.fallback,
       citations: rule.citations,
     })),
+  };
+}
+
+interface AnalysisMapping {
+  groups: ClauseGroup[];
+  clauseCount: number;
+  sha256: string;
+  language: Language;
+  model: string;
+}
+
+/**
+ * Map a completed `/v1/analyze` response into browser-owned groups. The caller
+ * supplies the client ids because the API is stateless.
+ */
+export function mapAnalyze(
+  raw: ApiAnalyzeResponse,
+  documentId: string,
+  jobId: string,
+): AnalysisMapping {
+  return {
+    groups: raw.clauses.map((entry) => ({
+      clause: mapClause(entry.clause, documentId, raw.document.language),
+      findings: entry.findings.map((finding) => mapFinding(finding, jobId)),
+    })),
+    clauseCount: raw.document.clauses,
+    sha256: raw.document.sha256,
+    language: raw.document.language,
+    model: raw.document.model,
   };
 }
 

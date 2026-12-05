@@ -1,20 +1,20 @@
+import { mapAnalyze, mapPlaybook } from "./api-map";
+import type { ApiAnalyzeResponse, ApiPlaybook } from "./api-types";
 import { ApiError } from "./errors";
+import { request } from "./http";
 import {
-  mapDocument,
-  mapFinding,
-  mapJob,
-  mapPlaybook,
-  mapReview,
-} from "./api-map";
-import type {
-  ApiDocumentList,
-  ApiDocumentSummary,
-  ApiFinding,
-  ApiFindingsResponse,
-  ApiJob,
-  ApiPlaybook,
-  ApiStartAudit,
-} from "./api-types";
+  cachePlaybook,
+  cachedPlaybook,
+  exportLocalDocument,
+  getLocalDocument,
+  listLocalDocuments,
+  localReview,
+  resolveLocalConflict,
+  saveLocalDocument,
+  toLocalDocument,
+  updateLocalFinding,
+  type LocalDocumentRecord,
+} from "./local-store";
 import {
   mockGetFindings,
   mockGetJob,
@@ -30,103 +30,106 @@ import type {
   Document,
   Finding,
   FindingPatch,
-  Language,
   Playbook,
-  PlaybookRef,
   ReviewPayload,
   StartAuditResponse,
 } from "./types";
 
 /**
- * Data adapter. Mock fixtures power the app until `NEXT_PUBLIC_USE_MOCK=false`,
- * at which point every call goes through the same-origin `/backend` rewrite to
- * the Rust API (spec §8, §12.1).
+ * Data adapter. Mock fixtures power the app until `NEXT_PUBLIC_USE_MOCK=false`.
+ * In live mode the browser owns the documents and decisions: the API only
+ * analyzes an upload and renders an export, and keeps no state between calls.
  */
 export const USE_MOCK = process.env.NEXT_PUBLIC_USE_MOCK !== "false";
 
-const API_BASE = "/backend/v1";
-
-interface ErrorEnvelope {
-  error?: string;
-  message?: string;
-}
-
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${API_BASE}${path}`, init);
-  if (!response.ok) {
-    const envelope = (await response
-      .json()
-      .catch(() => null)) as ErrorEnvelope | null;
-    throw new ApiError(
-      envelope?.error ?? "request_failed",
-      envelope?.message ??
-        `The request failed with status ${response.status}.`,
-    );
-  }
-  return (await response.json()) as T;
-}
-
-function jsonInit(method: string, body: unknown): RequestInit {
-  return {
-    method,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  };
-}
-
 export async function listDocuments(): Promise<Document[]> {
   if (USE_MOCK) return mockListDocuments();
-  const raw = await request<ApiDocumentList>("/documents");
-  return raw.documents.map((document) => mapDocument(document, ""));
+  return listLocalDocuments();
 }
 
+/**
+ * Analyze a DOCX and keep the result in this browser: the original bytes, the
+ * playbook snapshot, the clauses and findings, and a succeeded job record.
+ */
 export async function uploadDocument(file: File): Promise<Document> {
   if (USE_MOCK) return mockUploadDocument(file);
+
   const body = new FormData();
   body.append("file", file);
-  const raw = await request<ApiDocumentSummary>("/documents", {
+  const raw = await request<ApiAnalyzeResponse>("/analyze", {
     method: "POST",
     body,
   });
-  return mapDocument(raw, "");
+  const playbook = await getPlaybook();
+
+  // The job id equals the document id so `getJob` is a direct lookup.
+  const id = crypto.randomUUID();
+  const now = new Date().toISOString();
+  const mapped = mapAnalyze(raw, id, id);
+  const steps = mapped.clauseCount * playbook.rules.length;
+  const record: LocalDocumentRecord = {
+    id,
+    filename: file.name,
+    kind: "docx",
+    sizeBytes: file.size,
+    sha256: mapped.sha256,
+    language: mapped.language,
+    createdAt: now,
+    updatedAt: now,
+    bytes: await file.arrayBuffer(),
+    model: mapped.model,
+    playbook,
+    groups: mapped.groups,
+    job: {
+      id,
+      documentId: id,
+      kind: "audit",
+      status: "succeeded",
+      rules: playbook.rules.map((rule) => rule.id),
+      totalSteps: steps,
+      doneSteps: steps,
+      errorCode: null,
+      errorMessage: null,
+      startedAt: now,
+      finishedAt: now,
+    },
+  };
+
+  await saveLocalDocument(record);
+  return toLocalDocument(record);
 }
 
+/** Mock mode only: the live adapter analyzes during upload. */
 export async function startAudit(
   documentId: string,
-  options: { rules?: string[]; language?: Language } = {},
 ): Promise<StartAuditResponse> {
-  if (USE_MOCK) return mockStartAudit(documentId);
-  const raw = await request<ApiStartAudit>(
-    `/documents/${encodeURIComponent(documentId)}/audit`,
-    jsonInit("POST", options),
-  );
-  return { jobId: raw.job_id };
+  if (!USE_MOCK) {
+    throw new ApiError(
+      "unsupported",
+      "The live analysis runs during upload, so there is no separate audit step.",
+    );
+  }
+  return mockStartAudit(documentId);
 }
 
 export async function getJob(jobId: string): Promise<AuditJob> {
   if (USE_MOCK) return mockGetJob(jobId);
-  return mapJob(await request<ApiJob>(`/jobs/${encodeURIComponent(jobId)}`));
+  const record = await getLocalDocument(jobId);
+  if (!record) throw new ApiError("not_found", `No job ${jobId}.`);
+  return record.job;
 }
 
 export function getFindings(documentId: string): Promise<ReviewPayload> {
-  return USE_MOCK
-    ? mockGetFindings(documentId)
-    : loadLiveReview(documentId);
+  return USE_MOCK ? mockGetFindings(documentId) : localReview(documentId);
 }
 
 export async function patchFinding(
+  documentId: string,
   findingId: string,
   patch: FindingPatch,
 ): Promise<Finding> {
   if (USE_MOCK) return mockPatchFinding(findingId, patch);
-  const raw = await request<ApiFinding>(
-    `/findings/${encodeURIComponent(findingId)}`,
-    jsonInit("PATCH", {
-      status: patch.status === "open" ? "pending" : patch.status,
-      edited_replacement: patch.editedReplacement ?? null,
-    }),
-  );
-  return mapFinding(raw, "");
+  return updateLocalFinding(documentId, findingId, patch);
 }
 
 export async function resolveConflict(
@@ -135,76 +138,31 @@ export async function resolveConflict(
   findingId: string,
 ): Promise<ReviewPayload> {
   if (USE_MOCK) return mockResolveConflict(clauseId, findingId);
-  await request<unknown>(
-    `/documents/${encodeURIComponent(documentId)}/clauses/${encodeURIComponent(clauseId)}/resolve`,
-    jsonInit("POST", { finding_id: findingId }),
-  );
-  return getFindings(documentId);
+  return resolveLocalConflict(documentId, clauseId, findingId);
 }
 
 /** The playbook that audits run against. Served by `GET /v1/rules`. */
 export async function getPlaybook(): Promise<Playbook> {
   if (USE_MOCK) return mockGetPlaybook();
-  return mapPlaybook(await request<ApiPlaybook>("/rules"));
+  try {
+    const playbook = mapPlaybook(await request<ApiPlaybook>("/rules"));
+    try {
+      await cachePlaybook(playbook);
+    } catch {
+      // The cache is a convenience; the document record keeps its own snapshot.
+    }
+    return playbook;
+  } catch (error) {
+    const cached = await cachedPlaybook().catch(() => null);
+    if (cached) return cached;
+    throw error;
+  }
 }
 
-export function documentExportUrl(documentId: string): string {
-  return `${API_BASE}/documents/${encodeURIComponent(documentId)}/export.docx`;
-}
-
-async function loadLiveReview(documentId: string): Promise<ReviewPayload> {
-  const [summary, playbook] = await Promise.all([
-    request<ApiDocumentSummary>(
-      `/documents/${encodeURIComponent(documentId)}`,
-    ),
-    getPlaybook(),
-  ]);
-  const document = mapDocument(summary, playbook.version);
-  const playbookRef: PlaybookRef = {
-    version: playbook.version,
-    jurisdiction: playbook.jurisdiction,
-    disclaimer: playbook.disclaimer,
-  };
-  const job = summary.latest_job_id
-    ? mapJob(
-        await request<ApiJob>(
-          `/jobs/${encodeURIComponent(summary.latest_job_id)}`,
-        ),
-      )
-    : null;
-
-  if (job && (job.status === "queued" || job.status === "running")) {
-    return {
-      document: { ...document, status: "auditing" },
-      job,
-      playbook: playbookRef,
-      rules: [],
-      groups: [],
-    };
+/** Export the stored bytes and accepted redlines as native tracked changes. */
+export async function exportDocument(documentId: string): Promise<Blob> {
+  if (USE_MOCK) {
+    throw new ApiError("unsupported", "Mock mode has no binary export.");
   }
-
-  if (job?.status === "failed") {
-    return {
-      document: {
-        ...document,
-        status: "failed",
-        errorCode: job.errorCode,
-        errorMessage: job.errorMessage,
-      },
-      job,
-      playbook: playbookRef,
-      rules: [],
-      groups: [],
-    };
-  }
-
-  const findings = await request<ApiFindingsResponse>(
-    `/documents/${encodeURIComponent(documentId)}/findings`,
-  );
-  return mapReview(
-    findings,
-    { ...document, status: "ready" },
-    job,
-    playbook,
-  );
+  return exportLocalDocument(documentId);
 }

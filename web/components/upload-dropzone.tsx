@@ -10,7 +10,7 @@ import {
 import { useRouter } from "next/navigation";
 import { useRef, useState, type DragEvent } from "react";
 
-import { startAudit, uploadDocument, USE_MOCK } from "@/lib/api";
+import { uploadDocument, USE_MOCK } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 import { Button } from "./ui/button";
@@ -19,7 +19,11 @@ const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 
 function validate(file: File): string | null {
   const name = file.name.toLowerCase();
-  if (!name.endsWith(".docx") && !name.endsWith(".pdf")) {
+  if (!USE_MOCK) {
+    if (!name.endsWith(".docx")) {
+      return "Only .docx files are analyzed in live mode.";
+    }
+  } else if (!name.endsWith(".docx") && !name.endsWith(".pdf")) {
     return "Only .docx and .pdf files are supported. Scanned PDFs are rejected in v1.";
   }
   if (file.size > MAX_UPLOAD_BYTES) {
@@ -38,21 +42,12 @@ export function UploadDropzone() {
 
   const mutation = useMutation({
     mutationFn: uploadDocument,
-    onSuccess: async (document) => {
+    onSuccess: (document) => {
       setAdded(document.filename);
       setError(null);
       void queryClient.invalidateQueries({ queryKey: ["documents"] });
       if (USE_MOCK) return;
-      try {
-        await startAudit(document.id);
-        router.push(`/documents/${document.id}/review`);
-      } catch (startError) {
-        setError(
-          startError instanceof Error
-            ? startError.message
-            : "The document uploaded, but the audit could not start.",
-        );
-      }
+      router.push(`/documents/${document.id}/review`);
     },
     onError: (mutationError) => {
       setAdded(null);
@@ -123,7 +118,11 @@ export function UploadDropzone() {
             {mutation.isPending ? (
               <Loader2 aria-hidden className="size-3.5 animate-spin" />
             ) : null}
-            {mutation.isPending ? "Uploading…" : "Choose file"}
+            {mutation.isPending
+              ? USE_MOCK
+                ? "Uploading…"
+                : "Processing…"
+              : "Choose file"}
           </Button>
           <input
             ref={inputRef}
@@ -157,7 +156,7 @@ export function UploadDropzone() {
             {added} added.{" "}
             {USE_MOCK
               ? "A simulated audit is running."
-              : "Extraction and audit queued."}
+              : "Analyzed and saved in this browser."}
           </p>
         ) : null}
 

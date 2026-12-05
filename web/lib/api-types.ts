@@ -78,6 +78,21 @@ export interface ApiClauseFindings {
   findings: ApiFinding[];
 }
 
+export interface ApiAnalyzeDocument {
+  sha256: string;
+  language: Language;
+  blocks: number;
+  clauses: number;
+  model: string;
+  playbook_version: number;
+}
+
+/** Response of `POST /v1/analyze`; the analysis is complete when it returns. */
+export interface ApiAnalyzeResponse {
+  document: ApiAnalyzeDocument;
+  clauses: ApiClauseFindings[];
+}
+
 export interface ApiFindingsResponse {
   document_id: string;
   clauses: ApiClauseFindings[];
