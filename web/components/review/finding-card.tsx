@@ -1,6 +1,7 @@
 "use client";
 
 import { Check, Pencil, TriangleAlert, X } from "lucide-react";
+import { useEffect, useId, useRef } from "react";
 
 import { effectiveReplacement, isAppliedStatus } from "@/lib/review";
 import type { Finding, FindingStatus, Rule } from "@/lib/types";
@@ -54,11 +55,32 @@ export function FindingCard({
   const isRedline = finding.decision === "redline";
   const isEscalate = finding.decision === "escalate";
   const applied = isAppliedStatus(finding.status);
+  const titleId = useId();
+  const articleRef = useRef<HTMLElement>(null);
+  const wasEditing = useRef(false);
+
+  // The editor unmounts on save or cancel; return focus to the card instead
+  // of letting it fall back to the document body.
+  useEffect(() => {
+    if (wasEditing.current && !editing) articleRef.current?.focus();
+    wasEditing.current = editing;
+  }, [editing]);
+
+  // Accept, reject, acknowledge, and reopen replace the control that was
+  // activated. Keep focus on the finding so keyboard users do not lose place.
+  const act = (status: FindingStatus) => {
+    onStatus(status);
+    requestAnimationFrame(() => articleRef.current?.focus());
+  };
 
   return (
     <article
+      ref={articleRef}
+      tabIndex={-1}
+      aria-labelledby={titleId}
+      aria-busy={pending || undefined}
       className={cn(
-        "overflow-hidden rounded-md border bg-panel",
+        "overflow-hidden rounded-md border bg-panel outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
         conflict && isRedline ? "border-risk-high/35" : "border-line",
         applied && "border-risk-low/35",
       )}
@@ -66,14 +88,15 @@ export function FindingCard({
       <div className="flex flex-col gap-2.5 px-3 py-2.5">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
-            <h3 className="text-sm font-semibold leading-5">
+            <h3 id={titleId} className="text-sm font-semibold leading-5">
               {finding.ruleTitle}
             </h3>
             <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted">
               <span className="font-mono">{finding.ruleId}</span>
               <span>· {finding.issue}</span>
-              <span title="Model confidence, not accuracy">
+              <span>
                 · model confidence {percent(finding.confidence)}
+                <span className="sr-only">, a model score, not accuracy</span>
               </span>
             </p>
           </div>
@@ -145,7 +168,7 @@ export function FindingCard({
               {replacement}
             </p>
             <details className="mt-2" open={!conflict}>
-              <summary className="cursor-pointer text-[11px] font-medium text-accent-ink">
+              <summary className="-my-1 inline-flex min-h-6 cursor-pointer items-center py-1 text-[11px] font-medium text-accent-ink">
                 Word-level diff
               </summary>
               <DiffView
@@ -177,7 +200,7 @@ export function FindingCard({
         ) : null}
 
         <details>
-          <summary className="cursor-pointer text-[11px] font-medium text-accent-ink">
+          <summary className="-my-1 inline-flex min-h-6 cursor-pointer items-center py-1 text-[11px] font-medium text-accent-ink">
             Citations ({finding.citations.length})
           </summary>
           <ul className="mt-1.5 space-y-1">
@@ -205,7 +228,7 @@ export function FindingCard({
                 size="sm"
                 variant="primary"
                 disabled={pending || !replacement}
-                onClick={() => onStatus("accepted")}
+                onClick={() => act("accepted")}
               >
                 <Check aria-hidden className="size-3.5" />
                 Accept replacement
@@ -216,7 +239,7 @@ export function FindingCard({
                 size="sm"
                 variant="primary"
                 disabled={pending}
-                onClick={() => onStatus("accepted")}
+                onClick={() => act("accepted")}
               >
                 <Check aria-hidden className="size-3.5" />
                 Confirm accept
@@ -227,7 +250,7 @@ export function FindingCard({
                 size="sm"
                 variant="primary"
                 disabled={pending}
-                onClick={() => onStatus("acknowledged")}
+                onClick={() => act("acknowledged")}
               >
                 <Check aria-hidden className="size-3.5" />
                 Acknowledge escalation
@@ -248,7 +271,7 @@ export function FindingCard({
               size="sm"
               variant="ghost"
               disabled={pending}
-              onClick={() => onStatus("rejected")}
+              onClick={() => act("rejected")}
             >
               <X aria-hidden className="size-3.5" />
               Reject
@@ -259,7 +282,7 @@ export function FindingCard({
             size="sm"
             variant="ghost"
             disabled={pending}
-            onClick={() => onStatus("open")}
+            onClick={() => act("open")}
           >
             Reopen
           </Button>

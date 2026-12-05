@@ -67,7 +67,10 @@ export function FindingPanel({
   ).length;
 
   return (
-    <Card className="flex flex-col xl:sticky xl:top-[4.75rem] xl:max-h-[calc(100dvh-6rem)] xl:overflow-hidden">
+    <Card
+      aria-busy={pending || undefined}
+      className="flex flex-col xl:sticky xl:top-[4.75rem] xl:max-h-[calc(100dvh-6rem)] xl:overflow-hidden"
+    >
       <div className="border-b border-line px-3 py-2.5">
         <div className="flex items-start justify-between gap-2">
           <div>
@@ -131,7 +134,11 @@ export function FindingPanel({
 
       {conflict ? (
         <div className="border-t border-line bg-panel p-3">
-          <p className="text-[11px] leading-relaxed text-muted">
+          <p
+            id="conflict-selection-help"
+            aria-live="polite"
+            className="text-[11px] leading-relaxed text-muted"
+          >
             {chosen ? (
               <>
                 Selected:{" "}
@@ -147,6 +154,7 @@ export function FindingPanel({
             variant="primary"
             className="mt-2 w-full"
             disabled={!choice || pending}
+            aria-describedby="conflict-selection-help"
             onClick={() => {
               if (choice) onResolve(group.clause.id, choice);
             }}

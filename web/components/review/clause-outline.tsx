@@ -47,10 +47,17 @@ export function ClauseOutline({
       </div>
 
       <div className="border-b border-line p-2">
-        <p className="px-1 pb-1.5 text-[11px] font-medium text-muted">
+        <p
+          id="clause-filter-label"
+          className="px-1 pb-1.5 text-[11px] font-medium text-muted"
+        >
           Filters
         </p>
-        <div className="flex flex-wrap gap-1">
+        <div
+          role="group"
+          aria-labelledby="clause-filter-label"
+          className="flex flex-wrap gap-1"
+        >
           {REVIEW_FILTERS.map((item) => {
             const active = item.value === filter;
             return (
@@ -60,7 +67,7 @@ export function ClauseOutline({
                 aria-pressed={active}
                 onClick={() => onFilterChange(item.value)}
                 className={cn(
-                  "rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors",
+                  "inline-flex min-h-6 items-center rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors",
                   active
                     ? "border-accent/25 bg-accent-soft text-accent-ink"
                     : "border-line bg-panel text-muted hover:border-line-strong hover:text-ink",
@@ -75,7 +82,8 @@ export function ClauseOutline({
 
       <nav
         aria-label="Clauses"
-        className="min-h-0 flex-1 overflow-y-auto p-1.5"
+        tabIndex={0}
+        className="min-h-0 flex-1 overflow-y-auto p-1.5 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent"
       >
         {groups.length === 0 ? (
           <p className="px-2 py-6 text-center text-xs text-muted">

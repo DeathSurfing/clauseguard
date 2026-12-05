@@ -33,10 +33,12 @@ export function DocumentList({
   if (isLoading) {
     return (
       <div
+        role="status"
         aria-busy="true"
         aria-label="Loading documents"
         className="space-y-2 rounded-lg border border-line bg-panel p-4"
       >
+        <span className="sr-only">Loading documents…</span>
         {[0, 1, 2].map((row) => (
           <div key={row} className="h-11 animate-pulse rounded bg-sunken" />
         ))}
@@ -80,9 +82,18 @@ export function DocumentList({
   }
 
   return (
-    <div className="overflow-hidden rounded-lg border border-line bg-panel">
-      <div className="overflow-x-auto">
+    <div className="min-w-0 overflow-hidden rounded-lg border border-line bg-panel">
+      <div
+        role="region"
+        aria-label="Documents"
+        tabIndex={0}
+        className="relative min-w-0 overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent"
+      >
         <table className="w-full min-w-[680px] text-sm">
+          <caption className="sr-only">
+            Documents with status, clause count, language, upload date, and
+            actions
+          </caption>
           <thead>
             <tr className="border-b border-line bg-panel-muted text-left text-[11px] uppercase tracking-wide text-muted">
               <th scope="col" className="px-4 py-2.5 font-medium">
@@ -153,9 +164,10 @@ export function DocumentList({
                     <div className="flex items-center justify-end gap-2">
                       <Link
                         href={`/documents/${document.id}/review`}
-                        className="inline-flex items-center gap-1 text-xs font-medium text-accent-ink hover:underline"
+                        className="inline-flex min-h-6 items-center gap-1 rounded-sm px-1 text-xs font-medium text-accent-ink hover:underline"
                       >
                         {actionLabel}
+                        <span className="sr-only"> {document.filename}</span>
                         <ArrowRight aria-hidden className="size-3.5" />
                       </Link>
                       {onDelete ? (
@@ -163,9 +175,9 @@ export function DocumentList({
                           type="button"
                           aria-label={`Delete ${document.filename}`}
                           onClick={() => onDelete(document)}
-                          className="rounded-sm p-1 text-muted transition-colors hover:bg-sunken hover:text-risk-critical"
+                          className="grid size-8 place-items-center rounded-sm text-muted transition-colors hover:bg-sunken hover:text-risk-critical"
                         >
-                          <Trash2 aria-hidden className="size-3.5" />
+                          <Trash2 aria-hidden className="size-4" />
                         </button>
                       ) : null}
                     </div>

@@ -31,7 +31,7 @@ export function NavLinks() {
             href={link.href}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "rounded-sm px-2.5 py-1.5 text-sm transition-colors",
+              "inline-flex min-h-9 items-center rounded-sm px-2.5 py-1.5 text-sm transition-colors",
               active
                 ? "bg-accent-soft font-medium text-accent-ink"
                 : "text-ink-soft hover:bg-panel-muted hover:text-ink",
