@@ -35,11 +35,18 @@ function validate(file: File): string | null {
 }
 
 function analysisStatus(progress: AnalysisProgress | null): string {
+  if (progress?.phase === "download") {
+    return `Downloading the on-device model ${progress.downloadPercent ?? 0}%`;
+  }
+  if (progress?.phase === "inference") {
+    return "Running the analysis on your device";
+  }
   if (!progress || progress.clauses === 0) return "Starting the analysis…";
   return `Analyzing clause ${progress.clause} of ${progress.clauses}, rule ${progress.rule} of ${progress.rules}`;
 }
 
 function analysisPercent(progress: AnalysisProgress | null): number {
+  if (progress?.phase === "download") return progress.downloadPercent ?? 0;
   if (!progress || progress.total === 0) return 0;
   return Math.min(100, Math.round((progress.done / progress.total) * 100));
 }
@@ -230,9 +237,18 @@ export function UploadDropzone() {
             <Progress
               value={percent}
               max={100}
-              label="Contract analysis progress"
+              label={
+                progress?.phase === "download"
+                  ? "On-device model download progress"
+                  : "Contract analysis progress"
+              }
               className="mt-2.5 h-2"
             />
+            {progress?.phase ? (
+              <p className="mt-1.5 text-[11px] leading-relaxed text-muted">
+                The model downloads once and stays cached in this browser.
+              </p>
+            ) : null}
           </div>
         ) : null}
 

@@ -38,6 +38,7 @@ export default defineConfig({
       timeout: 120_000,
       env: {
         NEXT_PUBLIC_USE_MOCK: "false",
+        NEXT_PUBLIC_LOCAL_INFERENCE: "false",
         API_ORIGIN: "http://127.0.0.1:18080",
       },
     },

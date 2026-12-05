@@ -47,13 +47,26 @@ set, and the base model is not legal-tuned.
   `MatMulInteger` on WebGPU, so it fell back to the CPU and was both slower
   and less accurate than int4.
 
-## Remaining work before shipping browser inference
+## Implemented browser path
 
-1. Port or expose Laya's marker construction and answer decoding so the
-   browser can turn clauses into inputs and logits into findings.
-2. Cache the chosen model in OPFS or Cache Storage and show a first-load
-   download estimate.
-3. Feature-detect WebGPU and fall back to the server path when it is absent.
-4. Run a legal eval set on int4 and on the new legal checkpoint before
+1. `POST /v1/analyze/local/prepare` extracts the document, tokenizes it with
+   the same Laya tokenizer, builds the marker batch, and returns base64
+   tensors plus a short-lived batch id. The server does no forward pass.
+2. A browser worker loads `int4/model.onnx` from Hugging Face on WebGPU,
+   caches it in Cache Storage, runs the batch, and returns the logits.
+3. `POST /v1/analyze/local/complete` decodes the logits, applies the
+   playbook, and returns the same review response as the server path.
+4. If WebGPU, the model download, or the decode fails, the client falls back
+   to the existing server job API.
+
+The feature is behind `NEXT_PUBLIC_LOCAL_INFERENCE=true`. The worker and
+server keep the document on the device for inference; extraction and encoding
+still happen on the server.
+
+## Remaining before making it the default
+
+1. Run a legal eval set on int4 and on the new legal checkpoint before
    claiming decision parity.
-5. Test on integrated GPUs and mobile devices, not only a discrete desktop GPU.
+2. Test on integrated GPUs and mobile devices, not only a discrete desktop GPU.
+3. Decide whether to move document extraction and tokenization into the
+   browser for a fully local mode.

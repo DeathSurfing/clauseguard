@@ -14,8 +14,10 @@ COPY . .
 
 # NEXT_PUBLIC_* values and the rewrite origin are compiled into the build.
 ARG NEXT_PUBLIC_USE_MOCK=false
+ARG NEXT_PUBLIC_LOCAL_INFERENCE=true
 ARG API_ORIGIN=http://runner:8080
 ENV NEXT_PUBLIC_USE_MOCK=$NEXT_PUBLIC_USE_MOCK \
+    NEXT_PUBLIC_LOCAL_INFERENCE=$NEXT_PUBLIC_LOCAL_INFERENCE \
     API_ORIGIN=$API_ORIGIN \
     NEXT_TELEMETRY_DISABLED=1
 
@@ -32,6 +34,7 @@ RUN addgroup -S nodejs && adduser -S nextjs -G nodejs
 
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
+COPY --from=builder --chown=nextjs:nodejs /app/public ./public
 
 USER nextjs
 EXPOSE 3000

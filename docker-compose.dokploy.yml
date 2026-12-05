@@ -71,11 +71,13 @@ services:
       dockerfile: Dockerfile
       args:
         NEXT_PUBLIC_USE_MOCK: "false"
+        NEXT_PUBLIC_LOCAL_INFERENCE: "true"
         API_ORIGIN: http://runner:8080
     image: clauseguard/web:latest
     environment:
       API_ORIGIN: http://runner:8080
       NEXT_PUBLIC_USE_MOCK: "false"
+      NEXT_PUBLIC_LOCAL_INFERENCE: "true"
       NEXT_TELEMETRY_DISABLED: "1"
     expose:
       - "3000"

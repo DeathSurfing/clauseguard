@@ -104,6 +104,27 @@ export interface ApiAnalyzeResponse {
   clauses: ApiClauseFindings[];
 }
 
+/** Response of `POST /v1/analyze/local/prepare`. */
+export interface ApiLocalBatch {
+  count: number;
+  sequence_length: number;
+  marker_count: number;
+  /** Little-endian i64 bytes, base64. */
+  input_ids: string;
+  attention_mask: string;
+  marker_pos: string;
+  /** One byte per marker, 0 or 1. */
+  marker_mask: string;
+  qtype: string;
+  marker_counts: number[];
+}
+
+export interface ApiLocalPrepareResponse {
+  batch_id: string;
+  document: ApiAnalyzeDocument;
+  batch: ApiLocalBatch;
+}
+
 /** Response of `POST /v1/analyze/jobs`: 202 with a job to poll. */
 export interface ApiAnalyzeJobStart {
   job_id: string;

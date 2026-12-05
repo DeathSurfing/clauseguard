@@ -70,6 +70,26 @@ Poll until `status` is `succeeded`; `result` is the analyze response. Jobs are
 independent and ephemeral. A job whose browser stops polling is cancelled
 after two minutes, and a finished job expires after thirty minutes.
 
+## Browser inference
+
+The web image is built with `NEXT_PUBLIC_LOCAL_INFERENCE=true`. When the
+browser has WebGPU and the document fits the on-device batch limit (512 model
+rows), the int4 model runs on the visitor's GPU:
+
+1. The server extracts and tokenizes the document, then returns the model
+   batch. It does not run the model.
+2. The browser downloads `int4/model.onnx` from Hugging Face once, caches it in
+   Cache Storage, runs WebGPU inference, and posts the logits back.
+3. The server decodes the logits and applies the playbook.
+
+If WebGPU is unavailable, the model download fails, or the document is too
+large, the client falls back to the server job API automatically. The int4
+model is 186 MB, so the first on-device analysis is slower than later ones.
+
+The server's `MODEL_DIR` must contain the same tokenizer and
+`rl_agent_config.json` used by the browser model. Set
+`NEXT_PUBLIC_LOCAL_MODEL_URL` at web build time to change the model location.
+
 ## Swap in the legal checkpoint
 
 1. Export the new Laya-format checkpoint to ONNX with

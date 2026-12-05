@@ -3,10 +3,18 @@ import type {
   ApiAnalyzeJobProgress,
   ApiAnalyzeJobStart,
   ApiAnalyzeJobView,
+  ApiAnalyzeResponse,
   ApiPlaybook,
 } from "./api-types";
 import { ApiError } from "./errors";
 import { request } from "./http";
+import {
+  completeLocal,
+  LOCAL_INFERENCE_ENABLED,
+  prepareLocal,
+  runLocalBatch,
+  supportsLocalInference,
+} from "./local-inference";
 import {
   cachePlaybook,
   cachedPlaybook,
@@ -55,7 +63,12 @@ export async function listDocuments(): Promise<Document[]> {
 const POLL_INTERVAL_MS = 800;
 
 /** Progress reported while a live analysis runs. */
-export type AnalysisProgress = ApiAnalyzeJobProgress;
+export type AnalysisPhase = "download" | "inference";
+
+export type AnalysisProgress = ApiAnalyzeJobProgress & {
+  phase?: AnalysisPhase;
+  downloadPercent?: number;
+};
 
 export interface UploadOptions {
   /** Called after every poll with the latest clause and rule checkpoint. */
@@ -128,13 +141,55 @@ async function pollAnalysis(
   }
 }
 
+/** Store the analyzed document in this browser. */
+async function persistAnalysis(
+  file: File,
+  raw: ApiAnalyzeResponse,
+  playbook: Playbook,
+): Promise<Document> {
+  // The stored job id equals the document id so `getJob` is a direct lookup.
+  const id = crypto.randomUUID();
+  const now = new Date().toISOString();
+  const mapped = mapAnalyze(raw, id, id);
+  const steps = mapped.clauseCount * playbook.rules.length;
+  const record: LocalDocumentRecord = {
+    id,
+    filename: file.name,
+    kind: mapped.kind,
+    sizeBytes: file.size,
+    sha256: mapped.sha256,
+    language: mapped.language,
+    createdAt: now,
+    updatedAt: now,
+    bytes: await file.arrayBuffer(),
+    model: mapped.model,
+    playbook,
+    groups: mapped.groups,
+    job: {
+      id,
+      documentId: id,
+      kind: "audit",
+      status: "succeeded",
+      rules: playbook.rules.map((rule) => rule.id),
+      totalSteps: steps,
+      doneSteps: steps,
+      errorCode: null,
+      errorMessage: null,
+      startedAt: now,
+      finishedAt: now,
+    },
+  };
+
+  await saveLocalDocument(record);
+  return toLocalDocument(record);
+}
+
 /**
- * Analyze a DOCX or PDF and keep the result in this browser: the original
- * bytes, the playbook snapshot, the clauses and findings, and a succeeded job.
+ * Analyze a DOCX or PDF and keep the result in this browser.
  *
- * Live mode starts an analysis job and polls it with short requests, so a
- * proxy request timeout cannot abort the model call. Cancelling deletes the
- * job before the abort reaches the caller.
+ * When WebGPU is available, the int4 model runs on the visitor's GPU. The
+ * server only tokenizes the document and decodes the logits. If anything in
+ * that path fails, the upload falls back to the server job API.
  */
 export async function uploadDocument(
   file: File,
@@ -142,12 +197,80 @@ export async function uploadDocument(
 ): Promise<Document> {
   if (USE_MOCK) return mockUploadDocument(file);
 
+  // Load the rules first so a failing playbook costs no model time.
+  const playbook = await loadPlaybook(options.signal);
+  if (options.signal?.aborted) throw cancelledError();
+
+  if (LOCAL_INFERENCE_ENABLED && supportsLocalInference()) {
+    try {
+      const prepared = await prepareLocal(file, options.signal);
+      const clauses = prepared.document.clauses;
+      options.onProgress?.({
+        phase: "download",
+        downloadPercent: 0,
+        clause: 0,
+        clauses,
+        rule: 0,
+        rules: 1,
+        done: 0,
+        total: 100,
+      });
+      const output = await runLocalBatch(prepared.batch, {
+        signal: options.signal,
+        onProgress: (progress) => {
+          if (progress.type === "download") {
+            const percent =
+              progress.total > 0
+                ? Math.min(
+                    100,
+                    Math.round((progress.loaded / progress.total) * 100),
+                  )
+                : 0;
+            options.onProgress?.({
+              phase: "download",
+              downloadPercent: percent,
+              clause: 0,
+              clauses,
+              rule: 0,
+              rules: 1,
+              done: percent,
+              total: 100,
+            });
+          } else {
+            options.onProgress?.({
+              phase: "inference",
+              clause: 1,
+              clauses,
+              rule: 1,
+              rules: 1,
+              done: 0,
+              total: 100,
+            });
+          }
+        },
+      });
+      const raw = await completeLocal(
+        prepared.batch_id,
+        output.logits,
+        output.act_logits,
+        options.signal,
+      );
+      return await persistAnalysis(file, raw, playbook);
+    } catch (error) {
+      if (
+        options.signal?.aborted ||
+        isAbortError(error) ||
+        isUploadCancelled(error)
+      ) {
+        throw cancelledError();
+      }
+      // WebGPU, the model download, or the decode failed. The server path
+      // below is the fallback and reports its own progress.
+    }
+  }
+
   let jobId: string | null = null;
   try {
-    // Load the rules first so a failing playbook costs no model time.
-    const playbook = await loadPlaybook(options.signal);
-    if (options.signal?.aborted) throw cancelledError();
-
     const body = new FormData();
     body.append("file", file);
     const started = await request<ApiAnalyzeJobStart>("/analyze/jobs", {
@@ -165,41 +288,7 @@ export async function uploadDocument(
       );
     }
 
-    // The stored job id equals the document id so `getJob` is a direct lookup.
-    const id = crypto.randomUUID();
-    const now = new Date().toISOString();
-    const mapped = mapAnalyze(view.result, id, id);
-    const steps = mapped.clauseCount * playbook.rules.length;
-    const record: LocalDocumentRecord = {
-      id,
-      filename: file.name,
-      kind: mapped.kind,
-      sizeBytes: file.size,
-      sha256: mapped.sha256,
-      language: mapped.language,
-      createdAt: now,
-      updatedAt: now,
-      bytes: await file.arrayBuffer(),
-      model: mapped.model,
-      playbook,
-      groups: mapped.groups,
-      job: {
-        id,
-        documentId: id,
-        kind: "audit",
-        status: "succeeded",
-        rules: playbook.rules.map((rule) => rule.id),
-        totalSteps: steps,
-        doneSteps: steps,
-        errorCode: null,
-        errorMessage: null,
-        startedAt: now,
-        finishedAt: now,
-      },
-    };
-
-    await saveLocalDocument(record);
-    return toLocalDocument(record);
+    return await persistAnalysis(file, view.result, playbook);
   } catch (error) {
     if (jobId) discardJob(jobId);
     if (
