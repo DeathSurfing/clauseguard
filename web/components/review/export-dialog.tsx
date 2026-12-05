@@ -85,6 +85,7 @@ export function ExportDialog({
   const blocked = summary.conflictCount > 0;
   const hasRedline = summary.acceptedRedlines > 0;
   const conflicts = payload.groups.filter(hasUnresolvedConflict);
+  const ordinalOffset = payload.groups[0]?.clause.ordinal === 0 ? 1 : 0;
 
   const disabledReason = exportDisabledReason({
     mock: USE_MOCK,
@@ -197,7 +198,7 @@ export function ExportDialog({
                     }}
                     className="inline-flex min-h-6 items-center rounded-sm border border-risk-critical/30 bg-panel px-2.5 py-1 text-[11px] font-medium text-risk-critical hover:bg-risk-critical-soft"
                   >
-                    Clause {group.clause.ordinal}
+                    Clause {group.clause.ordinal + ordinalOffset}
                     {group.clause.title ? `: ${group.clause.title}` : ""}
                   </button>
                 </li>

@@ -74,6 +74,8 @@ test("upload, analyze, decide, reload, export", async ({ page }) => {
     .getByRole("navigation", { name: "Clauses" })
     .getByRole("button");
   await expect(clauseButtons).toHaveCount(2);
+  // Live API ordinals are zero-based; the UI must show clause 1, not clause 0.
+  await expect(clauseButtons.first()).not.toContainText("0");
 
   for (let index = 0; index < 2; index += 1) {
     await clauseButtons.nth(index).click();

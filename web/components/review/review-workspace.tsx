@@ -75,7 +75,21 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
   const clausePaneRef = useRef<HTMLElement>(null);
   const findingsPaneRef = useRef<HTMLElement>(null);
 
-  const groups = payload?.groups ?? [];
+  const groups = useMemo(() => {
+    const raw = payload?.groups ?? [];
+    // The API stores zero-based source ordinals; the mock uses one-based
+    // fixture ordinals. Show one-based clause numbers for both, and keep the
+    // stored ordinal untouched for export.
+    const offset = raw[0]?.clause.ordinal === 0 ? 1 : 0;
+    if (offset === 0) return raw;
+    return raw.map((group) => ({
+      ...group,
+      clause: {
+        ...group.clause,
+        ordinal: group.clause.ordinal + offset,
+      },
+    }));
+  }, [payload]);
   const visibleGroups = useMemo(
     () => groups.filter((group) => matchesFilter(group, filter)),
     [groups, filter],
@@ -159,7 +173,7 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
             })
           : previous,
       );
-      const clause = payload?.groups.find(
+      const clause = groups.find(
         (group) => group.clause.id === finding.clauseId,
       )?.clause.ordinal;
       const where = clause ? ` on clause ${clause}` : "";
