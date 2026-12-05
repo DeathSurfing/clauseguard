@@ -15,8 +15,12 @@ ort.env.wasm.wasmPaths =
 ort.env.wasm.numThreads = 1;
 ort.env.logLevel = "error";
 
-const CACHE_NAME = "clauseguard-model-int4-v1";
-const CHUNK_ROWS = 24;
+const CACHE_NAME = "clauseguard-model-fp16-v1";
+// One row at a time. A 24-row chunk at 1,024 tokens needs a >1 GB attention
+// buffer, which Firefox's WebGPU rejects. Single rows also avoid the slow
+// batch path in the quantized kernels.
+const CHUNK_ROWS = 1;
+const PROGRESS_EVERY_ROWS = 24;
 let sessionPromise = null;
 
 function post(message, transfer) {
@@ -160,7 +164,9 @@ self.onmessage = async (event) => {
       }
       logits.set(chunkLogits, start * markerCount);
       actLogits.set(chunkAct, start * nAct);
-      post({ type: "progress", done: end, total: count });
+      if (end === count || end % PROGRESS_EVERY_ROWS === 0) {
+        post({ type: "progress", done: end, total: count });
+      }
     }
 
     post(

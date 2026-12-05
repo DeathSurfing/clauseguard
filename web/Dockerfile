@@ -14,11 +14,11 @@ COPY . .
 
 # The browser downloads the int4 model from this origin, not Hugging Face.
 RUN apk add --no-cache ca-certificates curl \
-    && mkdir -p public/models/int4 \
+    && mkdir -p public/models/fp16 \
     && curl -fsSL \
-        "https://huggingface.co/DeathSurfing/clauseguard-laya-base-onnx/resolve/main/int4/model.onnx" \
-        -o public/models/int4/model.onnx \
-    && test -s public/models/int4/model.onnx
+        "https://huggingface.co/DeathSurfing/clauseguard-laya-base-onnx/resolve/main/fp16/model.onnx" \
+        -o public/models/fp16/model.onnx \
+    && test -s public/models/fp16/model.onnx
 
 # NEXT_PUBLIC_* values and the rewrite origin are compiled into the build.
 ARG NEXT_PUBLIC_USE_MOCK=false

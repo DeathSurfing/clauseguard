@@ -14,7 +14,7 @@ export const LOCAL_INFERENCE_ENABLED =
   process.env.NEXT_PUBLIC_LOCAL_INFERENCE === "true";
 
 export const LOCAL_MODEL_URL =
-  process.env.NEXT_PUBLIC_LOCAL_MODEL_URL ?? "/models/int4/model.onnx";
+  process.env.NEXT_PUBLIC_LOCAL_MODEL_URL ?? "/models/fp16/model.onnx";
 
 export function supportsLocalInference(): boolean {
   return typeof navigator !== "undefined" && "gpu" in navigator;
@@ -71,7 +71,7 @@ export function completeLocal(
 
 /**
  * Run one prepared batch in the browser. The worker downloads and caches the
- * int4 model, creates the WebGPU session, and returns the raw logits.
+ * on-device model, creates the WebGPU session, and returns the raw logits.
  */
 export function runLocalBatch(
   batch: ApiLocalBatch,

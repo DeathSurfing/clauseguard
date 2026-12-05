@@ -1,6 +1,6 @@
 //! Server-assisted on-device inference.
 //!
-//! The browser downloads the int4 model and runs the forward pass on WebGPU. The
+//! The browser downloads the fp16 model and runs the forward pass on WebGPU. The
 //! server still extracts the document, tokenizes it, builds the exact Laya
 //! marker batch, and decodes the logits into the same findings as the server
 //! path. That keeps the playbook logic in Rust while moving the heavy matmuls
@@ -252,7 +252,7 @@ fn prepare_blocking(
         language: extracted.language.clone(),
         blocks: extracted.blocks.len(),
         clauses: extracted.clauses.len(),
-        model: "Laya int4 (on-device)".to_string(),
+        model: "Laya fp16 (on-device)".to_string(),
         playbook_version: state.playbook.version,
     };
     let response = LocalPrepareResponse {
@@ -406,7 +406,7 @@ fn decode(
 
     let inference = PrecomputedInference {
         answers: Mutex::new(model_answers.into_iter().collect()),
-        label: "Laya int4 (on-device)".to_string(),
+        label: "Laya fp16 (on-device)".to_string(),
     };
     let local_state = AppState {
         inference: Some(Arc::new(inference) as Arc<dyn Inference>),

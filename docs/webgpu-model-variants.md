@@ -38,10 +38,12 @@ set, and the base model is not legal-tuned.
 
 ## Decision
 
-- Use **fp16** when decision fidelity matters most. It matches fp32 on the
-  fixture and is the fastest variant at 1024 tokens.
-- Use **int4** when first-load size dominates. It is about 3x smaller than
-  fp16 with the tokenizer and keeps WebGPU acceleration.
+- Use **fp16** for the browser default. It matches fp32 on the fixture, is
+  the fastest variant at 1,024 tokens, and avoids the int4 kernels that
+  Firefox's WebGPU rejected.
+- Use **int4** only when first-load size is the hard constraint. It is about
+  3x smaller, but a long clause takes roughly 18 seconds in one-row chunks and
+  the 24-row batch path fails WebGPU validation on Firefox.
 - Drop **int8** for browser inference. ORT Web does not accelerate
   `MatMulInteger` on WebGPU, so it fell back to the CPU and was both slower
   and less accurate than int4.
@@ -49,22 +51,22 @@ set, and the base model is not legal-tuned.
 ## Large documents
 
 A real 80-clause PDF produced 1,920 rows, a 42 MB prepared batch, and a
-1,024-token sequence length. Int4 runs it in 24-row chunks, but each chunk of
-24 long rows takes about 12 seconds on an RTX 4080. The whole document is
-therefore several minutes of local GPU time. On a MacBook the same work will
-take longer, although it never leaves the device.
+1,024-token sequence length. fp16 runs it one row at a time; the first five
+clauses were reached in 23 seconds, including the 646 MB local model download
+and session setup. The full document is roughly five minutes on an RTX 4080,
+and longer on a MacBook, but it never leaves the device.
 
-fp16 is about three times faster at 1,024 tokens. If long contracts are the
-main workload, fp16 is the better browser default despite its 646 MB download.
-Int4 remains the right choice when bandwidth is the hard constraint.
+The browser must not batch long clauses. A 24-row chunk at 1,024 tokens needs
+a >1 GB attention buffer, which Firefox's WebGPU rejects with a validation
+error. One-row chunks fit and are faster on this model anyway.
 
 ## Implemented browser path
 
 1. `POST /v1/analyze/local/prepare` extracts the document, tokenizes it with
    the same Laya tokenizer, builds the marker batch, and returns base64
    tensors plus a short-lived batch id. The server does no forward pass.
-2. A browser worker loads `int4/model.onnx` from Hugging Face on WebGPU,
-   caches it in Cache Storage, runs the batch, and returns the logits.
+2. A browser worker loads `fp16/model.onnx` from the web origin, caches it in
+   Cache Storage, runs one row at a time, and returns the logits.
 3. `POST /v1/analyze/local/complete` decodes the logits, applies the
    playbook, and returns the same review response as the server path.
 4. If WebGPU, the model download, or the decode fails, the client falls back
