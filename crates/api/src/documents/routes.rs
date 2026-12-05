@@ -297,12 +297,7 @@ pub async fn update_finding(
             ),
         )
     })?;
-    if status == FindingStatus::Pending {
-        return Err(ApiError::invalid(
-            "invalid_decision",
-            "status must be accepted, rejected, edited, or acknowledged",
-        ));
-    }
+    // Pending reopens the finding; the store clears the prior decision.
     let finding = state
         .documents
         .decide(id, status, request.edited_replacement)

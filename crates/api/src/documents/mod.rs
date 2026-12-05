@@ -34,8 +34,8 @@ pub enum FindingStatus {
 }
 
 impl FindingStatus {
-    /// Parse the wire value. `Pending` is a state the API can report but does
-    /// not accept as an update.
+    /// Parse the wire value. Every state is accepted as an update; `Pending`
+    /// reopens a finding.
     pub fn parse(value: &str) -> Option<Self> {
         match value {
             "pending" => Some(Self::Pending),

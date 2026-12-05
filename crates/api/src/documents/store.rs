@@ -392,12 +392,7 @@ fn apply_decision(
             }
             None
         }
-        FindingStatus::Pending => {
-            return Err(ApiError::invalid(
-                "invalid_decision",
-                "status must be accepted, rejected, edited, or acknowledged",
-            ))
-        }
+        FindingStatus::Pending => None,
     };
 
     let clause_id = document.findings[index].clause_id;

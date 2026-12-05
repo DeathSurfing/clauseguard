@@ -597,6 +597,42 @@ async fn edit_and_reject_decisions_persist() {
 }
 
 #[tokio::test]
+async fn reopening_a_finding_returns_it_to_pending() {
+    let app = test_app(UPLOAD_LIMIT);
+    let (_, clauses) = audit_and_read(&app, &one_clause_docx()).await;
+    let redline = findings_with_decision(&clauses[0], "redline")
+        .into_iter()
+        .next()
+        .expect("expected a redline finding");
+    let id = finding_id(&redline);
+
+    let (status, body) = send(
+        &app,
+        json_request(
+            "PATCH",
+            &format!("/v1/findings/{id}"),
+            json!({ "status": "accepted" }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "accept failed: {body}");
+    assert_eq!(body["status"], "accepted");
+
+    let (status, body) = send(
+        &app,
+        json_request(
+            "PATCH",
+            &format!("/v1/findings/{id}"),
+            json!({ "status": "pending" }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "reopen failed: {body}");
+    assert_eq!(body["status"], "pending");
+    assert!(body["edited_replacement"].is_null());
+}
+
+#[tokio::test]
 async fn unknown_documents_jobs_and_findings_return_not_found() {
     let app = test_app(UPLOAD_LIMIT);
     let missing = Uuid::new_v4().to_string();
