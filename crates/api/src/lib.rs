@@ -1,7 +1,9 @@
+pub mod analyze;
 pub mod api;
 pub mod audit;
 pub mod config;
 pub mod documents;
+pub mod extract;
 pub mod inference;
 pub mod playbook;
 pub mod segment;
@@ -58,6 +60,13 @@ pub fn build_app(state: AppState) -> Router {
             .layer(DefaultBodyLimit::max(max_upload_bytes)),
     );
 
+    // Stateless calls carry the DOCX in the body on every request, so they need
+    // the upload limit and write nothing to the store.
+    let stateless_routes = Router::new()
+        .route("/v1/analyze", post(analyze::analyze))
+        .route("/v1/export.docx", post(analyze::export_docx))
+        .layer(DefaultBodyLimit::max(max_upload_bytes));
+
     Router::new()
         .route("/health", get(api::health))
         .route("/ready", get(api::ready))
@@ -77,6 +86,7 @@ pub fn build_app(state: AppState) -> Router {
         )
         .merge(json_routes)
         .merge(upload_routes)
+        .merge(stateless_routes)
         .with_state(state)
 }
 

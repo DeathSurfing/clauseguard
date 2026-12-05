@@ -1,16 +1,13 @@
 //! HTTP surface for document upload, audit jobs, findings, and decisions.
 
 use axum::{
-    extract::{multipart::MultipartError, Multipart, Path, State},
+    extract::{Multipart, Path, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
     Json,
 };
 use chrono::Utc;
-use clauseguard_docs::{
-    apply_redlines, read_docx, segment_clauses, DocxError, DocxLimits, Redline, RevisionMeta,
-    SegmentError,
-};
+use clauseguard_docs::{apply_redlines, DocxError, Redline, RevisionMeta};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -18,6 +15,7 @@ use crate::{
     api::ApiError,
     audit::{self, AuditRequest, AuditResponse},
     config::Config,
+    extract::{extract_docx, read_multipart, supported_language},
     playbook::Playbook,
     state::AppState,
 };
@@ -26,6 +24,9 @@ use super::{
     ClauseRecord, DocumentSummary, FindingRecord, FindingStatus, JobRecord, JobStatus, NewDocument,
     ResolveOutcome, StoredDocument,
 };
+
+const DOCX_CONTENT_TYPE: &str =
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 #[derive(Debug, Deserialize, Default)]
 pub struct StartAuditRequest {
@@ -74,35 +75,10 @@ pub struct ResolveRequest {
 /// `POST /v1/documents`: a multipart `file` plus optional `language`.
 pub async fn upload(
     State(state): State<AppState>,
-    mut multipart: Multipart,
+    multipart: Multipart,
 ) -> Result<(StatusCode, Json<DocumentSummary>), ApiError> {
-    let mut file: Option<UploadedFile> = None;
-    let mut language: Option<String> = None;
-
-    while let Some(field) = multipart.next_field().await.map_err(multipart_error)? {
-        let name = field.name().unwrap_or_default().to_string();
-        match name.as_str() {
-            "file" => {
-                let filename = field.file_name().unwrap_or_default().to_string();
-                let bytes = field.bytes().await.map_err(multipart_error)?.to_vec();
-                file = Some(UploadedFile { filename, bytes });
-            }
-            "language" => {
-                let text = field.text().await.map_err(multipart_error)?;
-                let text = text.trim();
-                if !text.is_empty() {
-                    language = Some(text.to_string());
-                }
-            }
-            _ => {
-                let _ = field.bytes().await;
-            }
-        }
-    }
-
-    let Some(file) = file else {
-        return Err(ApiError::bad_request("multipart field 'file' is required"));
-    };
+    let (file, fields) = read_multipart(multipart).await?.into_parts()?;
+    let language = fields.get("language").cloned();
 
     let config = state.config.clone();
     let playbook = state.playbook.clone();
@@ -228,17 +204,7 @@ pub async fn findings(
 
     let clauses_src = snapshot.clauses;
     let findings_src = snapshot.findings;
-    let clauses = clauses_src
-        .into_iter()
-        .map(|clause| {
-            let findings = findings_src
-                .iter()
-                .filter(|finding| finding.clause_id == clause.id)
-                .cloned()
-                .collect();
-            ClauseFindings { clause, findings }
-        })
-        .collect();
+    let clauses = group_findings(clauses_src, &findings_src);
 
     Ok(Json(FindingsResponse {
         document_id: id,
@@ -268,19 +234,23 @@ pub async fn export_docx(
         .map_err(map_export_error)?;
 
     let filename = export_filename(&document.summary.filename);
+    docx_attachment(&filename, exported)
+}
+
+/// Build the DOCX download response shared by the server-mode and stateless
+/// export routes.
+pub(crate) fn docx_attachment(filename: &str, bytes: Vec<u8>) -> Result<Response, ApiError> {
     let mut headers = HeaderMap::new();
     headers.insert(
         header::CONTENT_TYPE,
-        HeaderValue::from_static(
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        ),
+        HeaderValue::from_static(DOCX_CONTENT_TYPE),
     );
     headers.insert(
         header::CONTENT_DISPOSITION,
         HeaderValue::from_str(&format!("attachment; filename=\"{filename}\""))
             .map_err(|error| ApiError::internal(format!("invalid export filename: {error}")))?,
     );
-    Ok((headers, exported).into_response())
+    Ok((headers, bytes).into_response())
 }
 
 pub async fn update_finding(
@@ -336,7 +306,10 @@ async fn run_audit(state: AppState, job_id: Uuid, clause_ids: Vec<Uuid>, request
     }
 }
 
-fn findings_from_response(response: AuditResponse, clause_ids: &[Uuid]) -> Vec<FindingRecord> {
+pub(crate) fn findings_from_response(
+    response: AuditResponse,
+    clause_ids: &[Uuid],
+) -> Vec<FindingRecord> {
     let mut records = Vec::new();
     for clause in response.clauses {
         let Some(clause_id) = clause
@@ -372,9 +345,22 @@ fn findings_from_response(response: AuditResponse, clause_ids: &[Uuid]) -> Vec<F
     records
 }
 
-struct UploadedFile {
-    filename: String,
-    bytes: Vec<u8>,
+/// Group flat findings under the clause they belong to, in clause order.
+pub(crate) fn group_findings(
+    clauses: Vec<ClauseRecord>,
+    findings: &[FindingRecord],
+) -> Vec<ClauseFindings> {
+    clauses
+        .into_iter()
+        .map(|clause| {
+            let findings = findings
+                .iter()
+                .filter(|finding| finding.clause_id == clause.id)
+                .cloned()
+                .collect();
+            ClauseFindings { clause, findings }
+        })
+        .collect()
 }
 
 fn prepare(
@@ -384,74 +370,15 @@ fn prepare(
     bytes: &[u8],
     language: Option<&str>,
 ) -> Result<NewDocument, ApiError> {
-    if !filename.to_ascii_lowercase().ends_with(".docx") {
-        return Err(ApiError::invalid(
-            "unsupported_type",
-            format!("only .docx uploads are supported, got '{filename}'"),
-        ));
-    }
-
-    let document = read_docx(bytes, &DocxLimits::default()).map_err(map_docx_error)?;
-    if document.has_signature {
-        return Err(ApiError::invalid(
-            "signed_document",
-            "signed DOCX documents are not supported",
-        ));
-    }
-
-    let clauses =
-        segment_clauses(&document.blocks, config.max_clause_chars).map_err(map_segment_error)?;
-    if clauses.len() > config.max_clauses {
-        return Err(ApiError::invalid(
-            "too_many_clauses",
-            format!(
-                "document has {} clauses; the limit is {}",
-                clauses.len(),
-                config.max_clauses
-            ),
-        ));
-    }
-
-    let joined = clauses
-        .iter()
-        .map(|clause| clause.text.as_str())
-        .collect::<Vec<_>>()
-        .join("\n\n");
-    let language = resolve_language(playbook, language, &joined)?;
-
-    let clauses = clauses
-        .into_iter()
-        .map(|clause| ClauseRecord {
-            id: Uuid::new_v4(),
-            ordinal: clause.ordinal,
-            heading_anchors: clause.heading_anchors,
-            body_anchors: clause.body_anchors,
-            text: clause.text,
-        })
-        .collect();
-
+    let extracted = extract_docx(config, playbook, filename, bytes, language)?;
     Ok(NewDocument {
         filename: filename.to_string(),
-        sha256: document.sha256,
-        language,
+        sha256: extracted.sha256,
+        language: extracted.language,
         bytes: bytes.to_vec(),
-        blocks: document.blocks,
-        clauses,
+        blocks: extracted.blocks,
+        clauses: extracted.clauses,
     })
-}
-
-fn resolve_language(
-    playbook: &Playbook,
-    requested: Option<&str>,
-    text: &str,
-) -> Result<String, ApiError> {
-    match requested
-        .map(str::trim)
-        .filter(|value| !value.is_empty() && *value != "auto")
-    {
-        None => Ok(audit::detect_language(text).to_string()),
-        Some(language) => supported_language(playbook, language),
-    }
 }
 
 fn audit_language(
@@ -462,47 +389,6 @@ fn audit_language(
     match requested.map(str::trim) {
         None | Some("") | Some("auto") => Ok(stored.to_string()),
         Some(language) => supported_language(playbook, language),
-    }
-}
-
-fn supported_language(playbook: &Playbook, language: &str) -> Result<String, ApiError> {
-    if playbook
-        .supported_languages
-        .iter()
-        .any(|supported| supported == language)
-    {
-        Ok(language.to_string())
-    } else {
-        Err(ApiError::bad_request(format!(
-            "unsupported language '{language}'; use one of {}",
-            playbook.supported_languages.join(", ")
-        )))
-    }
-}
-
-fn map_docx_error(error: DocxError) -> ApiError {
-    let code = match &error {
-        DocxError::Encrypted => "encrypted_document",
-        DocxError::TooLarge { .. } | DocxError::TooManyEntries { .. } => "too_large",
-        _ => "parse_failed",
-    };
-    ApiError::invalid(code, error.to_string())
-}
-
-fn map_segment_error(error: SegmentError) -> ApiError {
-    let code = match &error {
-        SegmentError::ClauseTooLong { .. } => "clause_too_long",
-        SegmentError::EmptyDocument => "no_clauses",
-    };
-    ApiError::invalid(code, error.to_string())
-}
-
-fn multipart_error(error: MultipartError) -> ApiError {
-    let status = error.status();
-    if status == StatusCode::PAYLOAD_TOO_LARGE {
-        ApiError::coded(status, "too_large", error.to_string())
-    } else {
-        ApiError::bad_request(format!("invalid multipart body: {error}"))
     }
 }
 
@@ -571,7 +457,7 @@ fn map_export_error(error: DocxError) -> ApiError {
     }
 }
 
-fn export_filename(original: &str) -> String {
+pub(crate) fn export_filename(original: &str) -> String {
     let stem = std::path::Path::new(original)
         .file_stem()
         .and_then(|stem| stem.to_str())
