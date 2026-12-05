@@ -38,6 +38,7 @@ pub struct Config {
     pub max_clauses: usize,
     pub max_clause_chars: usize,
     pub max_body_bytes: usize,
+    pub max_upload_bytes: usize,
 }
 
 impl Config {
@@ -74,6 +75,7 @@ impl Config {
             max_clauses: env_usize("MAX_CLAUSES", 200)?,
             max_clause_chars: env_usize("MAX_CLAUSE_CHARS", 12_000)?,
             max_body_bytes: env_usize("MAX_BODY_BYTES", 5 * 1024 * 1024)?,
+            max_upload_bytes: env_usize("MAX_UPLOAD_BYTES", 25 * 1024 * 1024)?,
         })
     }
 

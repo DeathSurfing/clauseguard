@@ -7,6 +7,7 @@ use axum::{
 use clauseguard_runner::{
     build_app,
     config::{Config, InferenceBackend},
+    documents::DocumentStore,
     inference::{FakeInference, Inference},
     playbook::Playbook,
     state::AppState,
@@ -31,6 +32,7 @@ fn config() -> Config {
         max_clauses: 200,
         max_clause_chars: 12_000,
         max_body_bytes: 5 * 1024 * 1024,
+        max_upload_bytes: 25 * 1024 * 1024,
     }
 }
 
@@ -42,6 +44,7 @@ fn state(inference: Option<Arc<dyn Inference>>) -> AppState {
         playbook: Arc::new(playbook),
         questions: Arc::new(questions),
         config: Arc::new(config()),
+        documents: Arc::new(DocumentStore::new()),
         model_error: None,
         started: Instant::now(),
     }

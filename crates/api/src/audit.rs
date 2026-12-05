@@ -277,7 +277,7 @@ fn resolve_language(
     }
 }
 
-fn detect_language(text: &str) -> &'static str {
+pub(crate) fn detect_language(text: &str) -> &'static str {
     let mut devanagari = 0usize;
     let mut latin = 0usize;
     for character in text.chars().filter(|character| character.is_alphabetic()) {
@@ -296,7 +296,7 @@ fn detect_language(text: &str) -> &'static str {
     }
 }
 
-fn select_rules<'a>(
+pub(crate) fn select_rules<'a>(
     playbook: &'a Playbook,
     requested: Option<&[String]>,
 ) -> Result<Vec<&'a Rule>, ApiError> {

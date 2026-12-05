@@ -16,6 +16,14 @@ use crate::{
 pub enum ApiError {
     #[error("{0}")]
     BadRequest(String),
+    /// A failure that carries its own status and machine-readable code, used by
+    /// the document routes so clients can branch on the code, not the message.
+    #[error("{message}")]
+    Coded {
+        status: StatusCode,
+        code: &'static str,
+        message: String,
+    },
     #[error("{0}")]
     ServiceUnavailable(String),
     #[error("{0}")]
@@ -25,6 +33,26 @@ pub enum ApiError {
 impl ApiError {
     pub fn bad_request(message: impl Into<String>) -> Self {
         Self::BadRequest(message.into())
+    }
+
+    pub fn coded(status: StatusCode, code: &'static str, message: impl Into<String>) -> Self {
+        Self::Coded {
+            status,
+            code,
+            message: message.into(),
+        }
+    }
+
+    pub fn not_found(message: impl Into<String>) -> Self {
+        Self::coded(StatusCode::NOT_FOUND, "not_found", message)
+    }
+
+    pub fn conflict(code: &'static str, message: impl Into<String>) -> Self {
+        Self::coded(StatusCode::CONFLICT, code, message)
+    }
+
+    pub fn invalid(code: &'static str, message: impl Into<String>) -> Self {
+        Self::coded(StatusCode::BAD_REQUEST, code, message)
     }
 
     pub fn service_unavailable(message: impl Into<String>) -> Self {
@@ -38,6 +66,7 @@ impl ApiError {
     fn status(&self) -> StatusCode {
         match self {
             Self::BadRequest(_) => StatusCode::BAD_REQUEST,
+            Self::Coded { status, .. } => *status,
             Self::ServiceUnavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
             Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
@@ -46,6 +75,7 @@ impl ApiError {
     fn code(&self) -> &'static str {
         match self {
             Self::BadRequest(_) => "bad_request",
+            Self::Coded { code, .. } => code,
             Self::ServiceUnavailable(_) => "model_not_ready",
             Self::Internal(_) => "internal_error",
         }

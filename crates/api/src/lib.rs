@@ -1,6 +1,7 @@
 pub mod api;
 pub mod audit;
 pub mod config;
+pub mod documents;
 pub mod inference;
 pub mod playbook;
 pub mod segment;
@@ -11,7 +12,7 @@ use std::{sync::Arc, time::Instant};
 use anyhow::{Context, Result};
 use axum::{
     extract::DefaultBodyLimit,
-    routing::{get, post},
+    routing::{get, patch, post},
     Router,
 };
 use laya::{LayaCheckpoint, LayaEngine, LayaExecutionProvider, LayaOptions};
@@ -20,6 +21,7 @@ use tracing_subscriber::EnvFilter;
 
 use crate::{
     config::{Config, InferenceBackend},
+    documents::DocumentStore,
     inference::{FakeInference, Inference, LayaInference},
     playbook::Playbook,
     state::AppState,
@@ -29,12 +31,48 @@ use crate::{
 /// this factory so a test exercises the routes the binary serves.
 pub fn build_app(state: AppState) -> Router {
     let max_body_bytes = state.config.max_body_bytes;
+    let max_upload_bytes = state.config.max_upload_bytes;
+
+    // JSON bodies keep the smaller limit; uploads get their own route-scoped
+    // limit so a 25 MB DOCX does not widen what a JSON endpoint accepts.
+    let json_routes = Router::new()
+        .route("/v1/audit", post(api::audit))
+        .route(
+            "/v1/documents/{id}/audit",
+            post(documents::routes::start_audit),
+        )
+        .route(
+            "/v1/documents/{id}/clauses/{clause_id}/resolve",
+            post(documents::routes::resolve),
+        )
+        .route(
+            "/v1/findings/{id}",
+            patch(documents::routes::update_finding),
+        )
+        .layer(DefaultBodyLimit::max(max_body_bytes));
+
+    let upload_routes = Router::new().route(
+        "/v1/documents",
+        post(documents::routes::upload)
+            .get(documents::routes::list)
+            .layer(DefaultBodyLimit::max(max_upload_bytes)),
+    );
+
     Router::new()
         .route("/health", get(api::health))
         .route("/ready", get(api::ready))
         .route("/v1/rules", get(api::rules))
-        .route("/v1/audit", post(api::audit))
-        .layer(DefaultBodyLimit::max(max_body_bytes))
+        .route(
+            "/v1/documents/{id}",
+            get(documents::routes::get_document).delete(documents::routes::delete_document),
+        )
+        .route(
+            "/v1/documents/{id}/findings",
+            get(documents::routes::findings),
+        )
+        .route("/v1/jobs/{id}", get(documents::routes::job))
+        .merge(json_routes)
+        .merge(upload_routes)
         .with_state(state)
 }
 
@@ -86,6 +124,7 @@ pub async fn run() -> Result<()> {
         playbook: Arc::new(playbook),
         questions: Arc::new(questions),
         config: Arc::new(config),
+        documents: Arc::new(DocumentStore::new()),
         model_error,
         started: Instant::now(),
     };

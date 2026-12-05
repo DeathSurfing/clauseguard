@@ -2,7 +2,7 @@ use std::{sync::Arc, time::Instant};
 
 use laya::QuestionSet;
 
-use crate::{config::Config, inference::Inference, playbook::Playbook};
+use crate::{config::Config, documents::DocumentStore, inference::Inference, playbook::Playbook};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -10,6 +10,7 @@ pub struct AppState {
     pub playbook: Arc<Playbook>,
     pub questions: Arc<QuestionSet>,
     pub config: Arc<Config>,
+    pub documents: Arc<DocumentStore>,
     pub model_error: Option<Arc<String>>,
     pub started: Instant,
 }
