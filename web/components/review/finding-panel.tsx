@@ -1,0 +1,160 @@
+"use client";
+
+import { useEffect, useId, useState } from "react";
+
+import {
+  hasUnresolvedConflict,
+  redlineCandidates,
+} from "@/lib/review";
+import type {
+  ClauseGroup,
+  Finding,
+  FindingStatus,
+  Rule,
+} from "@/lib/types";
+import { plural } from "@/lib/utils";
+
+import { Button } from "../ui/button";
+import { Card } from "../ui/card";
+import { FindingCard } from "./finding-card";
+
+interface FindingPanelProps {
+  group: ClauseGroup | null;
+  rules: Rule[];
+  pending: boolean;
+  editingId: string | null;
+  onStatus: (finding: Finding, status: FindingStatus) => void;
+  onEdit: (findingId: string | null) => void;
+  onSaveEdit: (finding: Finding, text: string) => void;
+  onResolve: (clauseId: string, findingId: string) => void;
+  onAcceptAll: (group: ClauseGroup) => void;
+}
+
+export function FindingPanel({
+  group,
+  rules,
+  pending,
+  editingId,
+  onStatus,
+  onEdit,
+  onSaveEdit,
+  onResolve,
+  onAcceptAll,
+}: FindingPanelProps) {
+  const [choice, setChoice] = useState<string | null>(null);
+  const acceptAllReasonId = useId();
+  const clauseId = group?.clause.id ?? null;
+
+  useEffect(() => {
+    setChoice(null);
+  }, [clauseId]);
+
+  if (!group) {
+    return (
+      <Card className="p-6">
+        <p className="text-sm text-muted">
+          Select a clause to see its findings.
+        </p>
+      </Card>
+    );
+  }
+
+  const conflict = hasUnresolvedConflict(group);
+  const candidates = redlineCandidates(group);
+  const chosen = candidates.find((candidate) => candidate.id === choice);
+  const openCount = group.findings.filter(
+    (finding) => finding.status === "open",
+  ).length;
+
+  return (
+    <Card className="flex flex-col xl:sticky xl:top-[4.75rem] xl:max-h-[calc(100dvh-6rem)] xl:overflow-hidden">
+      <div className="border-b border-line px-3 py-2.5">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <h2 className="text-[11px] font-semibold uppercase tracking-wide text-muted">
+              Findings
+            </h2>
+            <p className="mt-0.5 text-xs text-muted">
+              Clause {group.clause.ordinal} ·{" "}
+              {group.findings.length === 0
+                ? "no findings"
+                : plural(group.findings.length, "finding")}
+            </p>
+          </div>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => onAcceptAll(group)}
+            disabled={conflict || openCount === 0 || pending}
+            aria-describedby={conflict ? acceptAllReasonId : undefined}
+          >
+            Accept all
+          </Button>
+        </div>
+        {conflict ? (
+          <p
+            id={acceptAllReasonId}
+            className="mt-2 text-[11px] leading-relaxed text-risk-high"
+          >
+            Accept all is disabled for this clause: choose one of the{" "}
+            {candidates.length} redline candidates below.
+          </p>
+        ) : null}
+      </div>
+
+      <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-3">
+        {group.findings.length === 0 ? (
+          <div className="rounded-md border border-line bg-panel-muted px-3 py-4 text-xs leading-relaxed text-muted">
+            No playbook finding applies to this clause. It stays exactly as
+            written in the export.
+          </div>
+        ) : (
+          group.findings.map((finding) => (
+            <FindingCard
+              key={finding.id}
+              finding={finding}
+              rule={rules.find((rule) => rule.id === finding.ruleId)}
+              originalText={group.clause.text}
+              conflict={conflict}
+              chosen={choice === finding.id}
+              pending={pending}
+              editing={editingId === finding.id}
+              onChoose={() => setChoice(finding.id)}
+              onStatus={(status) => onStatus(finding, status)}
+              onEdit={() => onEdit(finding.id)}
+              onSaveEdit={(text) => onSaveEdit(finding, text)}
+              onCancelEdit={() => onEdit(null)}
+            />
+          ))
+        )}
+      </div>
+
+      {conflict ? (
+        <div className="border-t border-line bg-panel p-3">
+          <p className="text-[11px] leading-relaxed text-muted">
+            {chosen ? (
+              <>
+                Selected:{" "}
+                <span className="font-medium text-ink">{chosen.ruleTitle}</span>
+                . The other candidate is rejected when you apply it.
+              </>
+            ) : (
+              "Select one replacement above. This clause keeps no replacement until you apply a choice."
+            )}
+          </p>
+          <Button
+            size="sm"
+            variant="primary"
+            className="mt-2 w-full"
+            disabled={!choice || pending}
+            onClick={() => {
+              if (choice) onResolve(group.clause.id, choice);
+            }}
+          >
+            {pending ? "Applying…" : "Apply selected replacement"}
+          </Button>
+        </div>
+      ) : null}
+    </Card>
+  );
+}
