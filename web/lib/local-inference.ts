@@ -16,6 +16,9 @@ export const LOCAL_INFERENCE_ENABLED =
 export const LOCAL_MODEL_URL =
   process.env.NEXT_PUBLIC_LOCAL_MODEL_URL ?? "/models/fp16/model.onnx";
 
+/** Bump this when the worker changes so a cached worker cannot run old logic. */
+const WORKER_URL = "/local-inference-worker.js?v=3";
+
 export function supportsLocalInference(): boolean {
   return typeof navigator !== "undefined" && "gpu" in navigator;
 }
@@ -83,7 +86,7 @@ export function runLocalBatch(
       return;
     }
 
-    const worker = new Worker("/local-inference-worker.js");
+    const worker = new Worker(WORKER_URL);
     let settled = false;
     const finish = () => {
       if (settled) return;

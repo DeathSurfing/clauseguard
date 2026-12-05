@@ -15,7 +15,9 @@ ort.env.wasm.wasmPaths =
 ort.env.wasm.numThreads = 1;
 ort.env.logLevel = "error";
 
-const CACHE_NAME = "clauseguard-model-fp16-v1";
+// Keep the original cache name. The fp16 model is already stored under it in
+// browsers that ran an earlier worker, and the cache key is the model URL.
+const CACHE_NAME = "clauseguard-model-int4-v1";
 // One row at a time. A 24-row chunk at 1,024 tokens needs a >1 GB attention
 // buffer, which Firefox's WebGPU rejects. Single rows also avoid the slow
 // batch path in the quantized kernels.
