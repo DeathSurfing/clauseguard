@@ -257,7 +257,7 @@ future extraction into a separate worker realistic.
 
 | Layer | Choice | Notes |
 |---|---|---|
-| Web | Next.js 16.5, React 19.3, TypeScript strict | App Router, RSC for initial data, client islands for review actions. |
+| Web | Next.js 16.5, React 19.3, TypeScript strict, npm | App Router, RSC for initial data, client islands for review actions. |
 | Styling | Tailwind CSS 4.3 + shadcn/ui (Radix) | Component ownership; no marketing animations. |
 | Data fetching | TanStack Query + typed fetch client | Generated from the OpenAPI schema with `openapi-typescript`. |
 | PDF viewer | `pdfjs-dist` | Renders the original PDF client-side; server supplies the file and annotation boxes. |
@@ -265,7 +265,7 @@ future extraction into a separate worker realistic.
 | API | Rust, axum 0.8 (already in repo) | New document/job/decision routes. |
 | DB | Postgres 17+ | `sqlx` 0.9 with migrations. |
 | Blob store | Local volume behind a `BlobStore` trait | S3-compatible adapter later. |
-| DOCX | `zip` + `quick-xml` 0.42 | Direct OOXML manipulation; no Office dependency. |
+| DOCX | `zip` 9 + `roxmltree` 0.21 for reading; `quick-xml` 0.42 for writing | Read-only DOM for ingestion, streaming writer for tracked-change export; no Office dependency. |
 | PDF | `pdfium-render` 0.9.6 for text/bounds/render; `lopdf` for writing annotations | pdfium binary pinned in the image; verify annotation support in a Phase 3 spike. |
 | Jobs | Tokio task per audit + global semaphore | Single-node MVP; DB-backed queue later. |
 | Observability | `tracing` JSON logs, request/job IDs, Prometheus later | Never log document text. |
