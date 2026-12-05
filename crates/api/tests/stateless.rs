@@ -46,6 +46,7 @@ fn config(max_upload_bytes: usize) -> Config {
         max_clause_chars: 12_000,
         max_body_bytes: 5 * 1024 * 1024,
         max_upload_bytes,
+        pdfium_library_path: None,
     }
 }
 
@@ -58,6 +59,7 @@ fn test_app_with_limit(max_upload_bytes: usize) -> Router {
         questions: Arc::new(questions),
         config: Arc::new(config(max_upload_bytes)),
         documents: Arc::new(DocumentStore::new()),
+        pdfium: None,
         model_error: None,
         started: Instant::now(),
     };
@@ -228,6 +230,7 @@ async fn analyze_returns_clauses_and_findings_without_storing_the_document() {
     .await;
     assert_eq!(status, StatusCode::OK, "analyze failed: {body}");
 
+    assert_eq!(body["document"]["kind"], "docx");
     assert_eq!(body["document"]["language"], "en");
     assert_eq!(body["document"]["blocks"], 4);
     assert_eq!(body["document"]["clauses"], 2);
@@ -250,6 +253,10 @@ async fn analyze_returns_clauses_and_findings_without_storing_the_document() {
             .as_str()
             .expect("clause id should be a string");
         Uuid::parse_str(clause_id).expect("clause id should be a UUID");
+        assert!(
+            clause["clause"]["pdf"].is_null(),
+            "DOCX clauses carry no PDF anchors"
+        );
         let findings = clause["findings"]
             .as_array()
             .expect("findings should be an array");
@@ -291,16 +298,17 @@ async fn analyze_returns_clauses_and_findings_without_storing_the_document() {
 }
 
 #[tokio::test]
-async fn analyze_rejects_pdf_signed_and_oversized_documents() {
+async fn analyze_reports_pdf_unavailable_then_rejects_signed_and_oversized_documents() {
     let app = test_app();
 
+    // PDF support needs the native library; test_app wires none.
     let (status, body) = send(
         &app,
         multipart_request("/v1/analyze", "contract.pdf", b"%PDF-1.4 fake", &[]),
     )
     .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(body["error"], "unsupported_type");
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(body["error"], "pdf_unavailable");
 
     let xml = document_xml(&paragraph("1. LIABILITY"));
     let signed = build_zip(&[
@@ -461,6 +469,65 @@ async fn export_applies_analyze_anchors_as_tracked_changes() {
         text.contains(replacement),
         "accepted view should show the replacement, got: {text}"
     );
+}
+
+#[tokio::test]
+async fn export_pdf_requires_pdfium_and_valid_annotations() {
+    let app = test_app();
+    let original = b"%PDF-1.4 fake";
+
+    let annotations = json!([{
+        "page": 0,
+        "rects": [{"left": 72.0, "bottom": 700.0, "right": 140.0, "top": 708.6}],
+        "title": "Liability cap",
+        "replacement": "Liability is capped at the fees paid.",
+        "rule_id": "liability_cap",
+    }])
+    .to_string();
+    let (status, body) = send(
+        &app,
+        multipart_request(
+            "/v1/export.pdf",
+            "contract.pdf",
+            original,
+            &[("annotations", &annotations)],
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(body["error"], "pdf_unavailable");
+
+    for annotations in ["[]", "not json", r#"[{"page":0,"rects":[]}]"#] {
+        let (status, body) = send(
+            &app,
+            multipart_request(
+                "/v1/export.pdf",
+                "contract.pdf",
+                original,
+                &[("annotations", annotations)],
+            ),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::BAD_REQUEST,
+            "annotations: {annotations}"
+        );
+        let expected = if annotations == "[]" {
+            "no_annotations"
+        } else {
+            "invalid_annotations"
+        };
+        assert_eq!(body["error"], expected, "annotations: {annotations}");
+    }
+
+    let (status, body) = send(
+        &app,
+        multipart_request("/v1/export.pdf", "contract.pdf", original, &[]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["error"], "invalid_annotations");
 }
 
 #[tokio::test]

@@ -27,6 +27,7 @@ use super::{
 
 const DOCX_CONTENT_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const PDF_CONTENT_TYPE: &str = "application/pdf";
 
 #[derive(Debug, Deserialize, Default)]
 pub struct StartAuditRequest {
@@ -253,6 +254,21 @@ pub(crate) fn docx_attachment(filename: &str, bytes: Vec<u8>) -> Result<Response
     Ok((headers, bytes).into_response())
 }
 
+/// Build the PDF download response shared by the stateless export route.
+pub(crate) fn pdf_attachment(filename: &str, bytes: Vec<u8>) -> Result<Response, ApiError> {
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static(PDF_CONTENT_TYPE),
+    );
+    headers.insert(
+        header::CONTENT_DISPOSITION,
+        HeaderValue::from_str(&format!("attachment; filename=\"{filename}\""))
+            .map_err(|error| ApiError::internal(format!("invalid export filename: {error}")))?,
+    );
+    Ok((headers, bytes).into_response())
+}
+
 pub async fn update_finding(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
@@ -458,6 +474,14 @@ fn map_export_error(error: DocxError) -> ApiError {
 }
 
 pub(crate) fn export_filename(original: &str) -> String {
+    format!("{}-redlined.docx", sanitized_stem(original))
+}
+
+pub(crate) fn pdf_export_filename(original: &str) -> String {
+    format!("{}-annotated.pdf", sanitized_stem(original))
+}
+
+fn sanitized_stem(original: &str) -> String {
     let stem = std::path::Path::new(original)
         .file_stem()
         .and_then(|stem| stem.to_str())
@@ -473,10 +497,9 @@ pub(crate) fn export_filename(original: &str) -> String {
         })
         .collect();
     let sanitized = sanitized.trim_matches('_');
-    let stem = if sanitized.is_empty() {
-        "contract"
+    if sanitized.is_empty() {
+        "contract".to_string()
     } else {
-        sanitized
-    };
-    format!("{stem}-redlined.docx")
+        sanitized.to_string()
+    }
 }

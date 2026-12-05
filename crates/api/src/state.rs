@@ -1,5 +1,6 @@
 use std::{sync::Arc, time::Instant};
 
+use clauseguard_docs::Pdfium;
 use laya::QuestionSet;
 
 use crate::{config::Config, documents::DocumentStore, inference::Inference, playbook::Playbook};
@@ -11,6 +12,9 @@ pub struct AppState {
     pub questions: Arc<QuestionSet>,
     pub config: Arc<Config>,
     pub documents: Arc<DocumentStore>,
+    /// Native Pdfium bindings. `None` keeps DOCX working when the DLL is
+    /// missing; PDF routes then answer `503 pdf_unavailable`.
+    pub pdfium: Option<Arc<Pdfium>>,
     pub model_error: Option<Arc<String>>,
     pub started: Instant,
 }

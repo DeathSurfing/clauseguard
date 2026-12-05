@@ -12,8 +12,10 @@ use axum::{
     http::StatusCode,
 };
 use clauseguard_docs::{
-    read_docx, segment_clauses, Block, DocxDocument, DocxError, DocxLimits, SegmentError,
+    read_docx, read_pdf, segment_clauses, sha256_hex, Block, DocxDocument, DocxError, DocxLimits,
+    PdfError, PdfLimits, Pdfium, SegmentError,
 };
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{api::ApiError, audit, config::Config, documents::ClauseRecord, playbook::Playbook};
@@ -65,8 +67,31 @@ pub async fn read_multipart(mut multipart: Multipart) -> Result<MultipartForm, A
     Ok(form)
 }
 
-/// A validated DOCX split into clauses, ready for audit or storage.
+/// The container format of an upload.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DocumentKind {
+    Docx,
+    Pdf,
+}
+
+impl DocumentKind {
+    /// Detect the kind from the filename extension.
+    pub fn from_filename(filename: &str) -> Option<Self> {
+        let lower = filename.to_ascii_lowercase();
+        if lower.ends_with(".docx") {
+            Some(Self::Docx)
+        } else if lower.ends_with(".pdf") {
+            Some(Self::Pdf)
+        } else {
+            None
+        }
+    }
+}
+
+/// A validated document split into clauses, ready for audit or storage.
 pub struct Extracted {
+    pub kind: DocumentKind,
     pub sha256: String,
     pub language: String,
     pub blocks: Vec<Block>,
@@ -132,13 +157,91 @@ pub fn extract_docx(
             heading_anchors: clause.heading_anchors,
             body_anchors: clause.body_anchors,
             text: clause.text,
+            pdf: None,
         })
         .collect();
 
     Ok(Extracted {
+        kind: DocumentKind::Docx,
         sha256: document.sha256,
         language,
         blocks: document.blocks,
+        clauses,
+    })
+}
+
+/// Extract either supported container. PDF needs the native Pdfium bindings;
+/// without them the caller gets `503 pdf_unavailable` while DOCX keeps working.
+pub fn extract_document(
+    config: &Config,
+    playbook: &Playbook,
+    filename: &str,
+    bytes: &[u8],
+    language: Option<&str>,
+    pdfium: Option<&Pdfium>,
+) -> Result<Extracted, ApiError> {
+    match DocumentKind::from_filename(filename) {
+        Some(DocumentKind::Docx) => extract_docx(config, playbook, filename, bytes, language),
+        Some(DocumentKind::Pdf) => match pdfium {
+            Some(pdfium) => extract_pdf(config, playbook, bytes, language, pdfium),
+            None => Err(ApiError::coded(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "pdf_unavailable",
+                "PDF extraction needs the native Pdfium library; set PDFIUM_LIBRARY_PATH",
+            )),
+        },
+        None => Err(ApiError::invalid(
+            "unsupported_type",
+            format!("only .docx and .pdf uploads are supported, got '{filename}'"),
+        )),
+    }
+}
+
+fn extract_pdf(
+    config: &Config,
+    playbook: &Playbook,
+    bytes: &[u8],
+    language: Option<&str>,
+    pdfium: &Pdfium,
+) -> Result<Extracted, ApiError> {
+    let extracted = read_pdf(bytes, pdfium, &PdfLimits::default()).map_err(map_pdf_error)?;
+    if extracted.clauses.len() > config.max_clauses {
+        return Err(ApiError::invalid(
+            "too_many_clauses",
+            format!(
+                "document has {} clauses; the limit is {}",
+                extracted.clauses.len(),
+                config.max_clauses
+            ),
+        ));
+    }
+
+    let joined = extracted
+        .clauses
+        .iter()
+        .map(|clause| clause.clause.text.as_str())
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let language = resolve_language(playbook, language, &joined)?;
+
+    let clauses = extracted
+        .clauses
+        .into_iter()
+        .map(|extracted| ClauseRecord {
+            id: Uuid::new_v4(),
+            ordinal: extracted.clause.ordinal,
+            heading_anchors: extracted.clause.heading_anchors,
+            body_anchors: extracted.clause.body_anchors,
+            text: extracted.clause.text,
+            pdf: Some(extracted.anchor),
+        })
+        .collect();
+
+    Ok(Extracted {
+        kind: DocumentKind::Pdf,
+        sha256: sha256_hex(bytes),
+        language,
+        blocks: extracted.blocks,
         clauses,
     })
 }
@@ -177,6 +280,17 @@ fn map_docx_error(error: DocxError) -> ApiError {
         DocxError::Encrypted => "encrypted_document",
         DocxError::TooLarge { .. } | DocxError::TooManyEntries { .. } => "too_large",
         _ => "parse_failed",
+    };
+    ApiError::invalid(code, error.to_string())
+}
+
+fn map_pdf_error(error: PdfError) -> ApiError {
+    let code = match &error {
+        PdfError::Encrypted => "encrypted_document",
+        PdfError::Signed => "signed_pdf",
+        PdfError::Scanned => "scanned_pdf",
+        PdfError::TooManyPages { .. } => "too_many_pages",
+        PdfError::Parse { .. } => "parse_failed",
     };
     ApiError::invalid(code, error.to_string())
 }

@@ -6,7 +6,7 @@
 pub mod routes;
 pub mod store;
 
-use clauseguard_docs::Block;
+use clauseguard_docs::{Block, PdfAnchor};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -80,6 +80,8 @@ pub struct ClauseRecord {
     pub heading_anchors: Vec<String>,
     pub body_anchors: Vec<String>,
     pub text: String,
+    /// Page rectangles when the clause came from a PDF; `None` for DOCX.
+    pub pdf: Option<PdfAnchor>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

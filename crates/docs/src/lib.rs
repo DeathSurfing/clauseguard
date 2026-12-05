@@ -11,8 +11,19 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 mod export;
+mod pdf;
 
 pub use export::{apply_redlines, Redline, RevisionMeta};
+pub use pdf::{
+    apply_pdf_annotations, read_pdf, PdfAnchor, PdfAnnotation, PdfAnnotationMeta,
+    PdfAnnotationRect, PdfClause, PdfError, PdfExtracted, PdfLimits, PdfRect,
+};
+pub use pdfium_render::prelude::{PdfPageAnnotationType, Pdfium};
+
+/// Lowercase hex SHA-256 of the exact input bytes.
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    hex::encode(Sha256::digest(bytes))
+}
 
 /// OLE compound-file signature. A file that starts with it is an encrypted
 /// OOXML package or a legacy binary DOC, which this reader cannot open.
@@ -250,7 +261,7 @@ pub fn read_docx(bytes: &[u8], limits: &DocxLimits) -> Result<DocxDocument, Docx
     }
 
     Ok(DocxDocument {
-        sha256: hex::encode(Sha256::digest(bytes)),
+        sha256: sha256_hex(bytes),
         blocks,
         has_tracked_changes,
         has_comments,

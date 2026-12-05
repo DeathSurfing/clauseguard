@@ -5,6 +5,7 @@ use std::{
 };
 
 use anyhow::{Context, Result};
+use clauseguard_docs::Pdfium;
 
 /// Which inference backend startup should wire into [`AppState`](crate::state::AppState).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,6 +40,9 @@ pub struct Config {
     pub max_clause_chars: usize,
     pub max_body_bytes: usize,
     pub max_upload_bytes: usize,
+    /// Native Pdfium library. `None` disables PDF support and leaves DOCX
+    /// working.
+    pub pdfium_library_path: Option<PathBuf>,
 }
 
 impl Config {
@@ -76,12 +80,39 @@ impl Config {
             max_clause_chars: env_usize("MAX_CLAUSE_CHARS", 12_000)?,
             max_body_bytes: env_usize("MAX_BODY_BYTES", 5 * 1024 * 1024)?,
             max_upload_bytes: env_usize("MAX_UPLOAD_BYTES", 25 * 1024 * 1024)?,
+            pdfium_library_path: pdfium_library_path(),
         })
     }
 
     pub fn model_dir_display(&self) -> String {
         display_path(&self.model_dir)
     }
+}
+
+/// `PDFIUM_LIBRARY_PATH` when it is set, otherwise the vendored library for
+/// this platform when it exists.
+fn pdfium_library_path() -> Option<PathBuf> {
+    if let Some(path) = env::var_os("PDFIUM_LIBRARY_PATH") {
+        return Some(PathBuf::from(path));
+    }
+    let directory = if cfg!(windows) {
+        Path::new("vendor")
+            .join("pdfium")
+            .join("win-x64")
+            .join("bin")
+    } else if cfg!(target_os = "macos") {
+        Path::new("vendor")
+            .join("pdfium")
+            .join("mac-x64")
+            .join("lib")
+    } else {
+        Path::new("vendor")
+            .join("pdfium")
+            .join("linux-x64")
+            .join("lib")
+    };
+    let candidate = Pdfium::pdfium_platform_library_name_at_path(&directory);
+    candidate.is_file().then_some(candidate)
 }
 
 fn display_path(path: &Path) -> String {

@@ -33,6 +33,7 @@ fn config() -> Config {
         max_clause_chars: 12_000,
         max_body_bytes: 5 * 1024 * 1024,
         max_upload_bytes: 25 * 1024 * 1024,
+        pdfium_library_path: None,
     }
 }
 
@@ -45,6 +46,7 @@ fn state(inference: Option<Arc<dyn Inference>>) -> AppState {
         questions: Arc::new(questions),
         config: Arc::new(config()),
         documents: Arc::new(DocumentStore::new()),
+        pdfium: None,
         model_error: None,
         started: Instant::now(),
     }

@@ -16,6 +16,9 @@
 .env
 .env.*
 
+# Native Pdfium runtime library. Run scripts/fetch-pdfium.ps1 to restore it.
+/vendor/pdfium/
+
 # Editors
 .idea/
 .vscode/

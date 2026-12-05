@@ -1,0 +1,3 @@
+# PDFs are binary. Malformed line-ending normalization would invalidate the
+# xref offsets in a committed fixture.
+*.pdf -text

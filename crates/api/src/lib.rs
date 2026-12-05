@@ -17,6 +17,7 @@ use axum::{
     routing::{get, patch, post},
     Router,
 };
+use clauseguard_docs::Pdfium;
 use laya::{LayaCheckpoint, LayaEngine, LayaExecutionProvider, LayaOptions};
 use tracing::{error, info, warn};
 use tracing_subscriber::EnvFilter;
@@ -60,11 +61,12 @@ pub fn build_app(state: AppState) -> Router {
             .layer(DefaultBodyLimit::max(max_upload_bytes)),
     );
 
-    // Stateless calls carry the DOCX in the body on every request, so they need
-    // the upload limit and write nothing to the store.
+    // Stateless calls carry the DOCX or PDF in the body on every request, so
+    // they need the upload limit and write nothing to the store.
     let stateless_routes = Router::new()
         .route("/v1/analyze", post(analyze::analyze))
         .route("/v1/export.docx", post(analyze::export_docx))
+        .route("/v1/export.pdf", post(analyze::export_pdf))
         .layer(DefaultBodyLimit::max(max_upload_bytes));
 
     Router::new()
@@ -133,12 +135,14 @@ pub async fn run() -> Result<()> {
     };
 
     let bind_addr = config.bind_addr;
+    let pdfium = load_pdfium(config.pdfium_library_path.as_deref());
     let state = AppState {
         inference,
         playbook: Arc::new(playbook),
         questions: Arc::new(questions),
         config: Arc::new(config),
         documents: Arc::new(DocumentStore::new()),
+        pdfium,
         model_error,
         started: Instant::now(),
     };
@@ -154,6 +158,30 @@ pub async fn run() -> Result<()> {
         .await
         .context("serve HTTP")?;
     Ok(())
+}
+
+/// Bind the native Pdfium library at startup.
+///
+/// A missing path or a failed bind only disables PDF support. DOCX routes keep
+/// working and PDF analysis answers `503 pdf_unavailable`.
+fn load_pdfium(path: Option<&std::path::Path>) -> Option<Arc<Pdfium>> {
+    let Some(path) = path else {
+        warn!(
+            "PDFIUM_LIBRARY_PATH is not set and no vendored pdfium was found; \
+             PDF support is disabled"
+        );
+        return None;
+    };
+    match Pdfium::bind_to_library(path) {
+        Ok(bindings) => {
+            info!(library = %path.display(), "pdfium loaded");
+            Some(Arc::new(Pdfium::new(bindings)))
+        }
+        Err(error) => {
+            warn!(%error, library = %path.display(), "failed to bind pdfium; PDF support is disabled");
+            None
+        }
+    }
 }
 
 fn load_engine(config: &Config) -> Result<Arc<LayaEngine>> {
