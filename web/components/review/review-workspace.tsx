@@ -211,6 +211,9 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
       setAnnouncement(
         "Conflict resolved: one replacement accepted, the other rejected.",
       );
+      // The apply button unmounts with the conflict footer; land focus on the
+      // findings pane instead of letting it fall back to the document body.
+      setPendingPane("findings");
     },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey });
@@ -437,6 +440,9 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
           ? `Accepted ${plural(open.length, "finding")} on clause ${group.clause.ordinal}.`
           : "No open findings on this clause.",
       );
+      // Accept all disables itself once nothing is open, which would drop
+      // focus to the body. Keep the user in the findings pane.
+      setPendingPane("findings");
     } catch {
       // patchMutation.onError already announced the failure and rolled back.
     }
