@@ -49,6 +49,8 @@ fn state(inference: Option<Arc<dyn Inference>>) -> AppState {
         config: Arc::new(config()),
         documents: Arc::new(DocumentStore::new()),
         jobs: Arc::new(clauseguard_runner::jobs::JobStore::new()),
+        local: None,
+        local_batches: Arc::new(clauseguard_runner::local::LocalBatchStore::new()),
         pdfium: None,
         model_error: None,
         started: Instant::now(),

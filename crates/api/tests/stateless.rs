@@ -62,6 +62,8 @@ fn test_app_with_limit(max_upload_bytes: usize) -> Router {
         config: Arc::new(config(max_upload_bytes)),
         documents: Arc::new(DocumentStore::new()),
         jobs: Arc::new(clauseguard_runner::jobs::JobStore::new()),
+        local: None,
+        local_batches: Arc::new(clauseguard_runner::local::LocalBatchStore::new()),
         pdfium: None,
         model_error: None,
         started: Instant::now(),

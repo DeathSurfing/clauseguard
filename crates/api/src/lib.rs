@@ -6,6 +6,7 @@ pub mod documents;
 pub mod extract;
 pub mod inference;
 pub mod jobs;
+pub mod local;
 pub mod playbook;
 pub mod segment;
 pub mod state;
@@ -28,6 +29,7 @@ use crate::{
     documents::DocumentStore,
     inference::{FakeInference, Inference, LayaInference},
     jobs::JobStore,
+    local::{LocalBatchStore, LocalInference},
     playbook::Playbook,
     state::AppState,
 };
@@ -71,6 +73,8 @@ pub fn build_app(state: AppState) -> Router {
             "/v1/analyze/jobs/{job_id}",
             get(analyze::analyze_job).delete(analyze::analyze_cancel),
         )
+        .route("/v1/analyze/local/prepare", post(local::prepare))
+        .route("/v1/analyze/local/complete", post(local::complete))
         .route("/v1/analyze", post(analyze::analyze))
         .route("/v1/export.docx", post(analyze::export_docx))
         .route("/v1/export.pdf", post(analyze::export_pdf))
@@ -147,6 +151,20 @@ pub async fn run() -> Result<()> {
 
     let bind_addr = config.bind_addr;
     let pdfium = load_pdfium(config.pdfium_library_path.as_deref());
+    let local = if config.inference_backend == InferenceBackend::Laya {
+        match LocalInference::load(&config.model_dir) {
+            Ok(local) => {
+                info!("on-device encode/decode ready");
+                Some(Arc::new(local))
+            }
+            Err(error) => {
+                warn!(%error, "on-device analysis disabled");
+                None
+            }
+        }
+    } else {
+        None
+    };
     let state = AppState {
         inference,
         playbook: Arc::new(playbook),
@@ -154,6 +172,8 @@ pub async fn run() -> Result<()> {
         config: Arc::new(config),
         documents: Arc::new(DocumentStore::new()),
         jobs: Arc::new(JobStore::new()),
+        local,
+        local_batches: Arc::new(LocalBatchStore::new()),
         pdfium,
         model_error,
         started: Instant::now(),

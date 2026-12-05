@@ -68,6 +68,8 @@ fn test_app(pdfium: Arc<Pdfium>) -> Router {
         config: Arc::new(config()),
         documents: Arc::new(DocumentStore::new()),
         jobs: Arc::new(clauseguard_runner::jobs::JobStore::new()),
+        local: None,
+        local_batches: Arc::new(clauseguard_runner::local::LocalBatchStore::new()),
         pdfium: Some(pdfium),
         model_error: None,
         started: Instant::now(),

@@ -4,7 +4,11 @@ use clauseguard_docs::Pdfium;
 use laya::QuestionSet;
 
 use crate::{
-    config::Config, documents::DocumentStore, inference::Inference, jobs::JobStore,
+    config::Config,
+    documents::DocumentStore,
+    inference::Inference,
+    jobs::JobStore,
+    local::{LocalBatchStore, LocalInference},
     playbook::Playbook,
 };
 
@@ -17,6 +21,10 @@ pub struct AppState {
     pub documents: Arc<DocumentStore>,
     /// Long analyses run off the request thread; the browser polls this table.
     pub jobs: Arc<JobStore>,
+    /// Tokenizer/config for server-encode, browser-infer analysis.
+    pub local: Option<Arc<LocalInference>>,
+    /// Transient prepared batches for the browser forward pass.
+    pub local_batches: Arc<LocalBatchStore>,
     /// Native Pdfium bindings. `None` keeps DOCX working when the DLL is
     /// missing; PDF routes then answer `503 pdf_unavailable`.
     pub pdfium: Option<Arc<Pdfium>>,
