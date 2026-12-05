@@ -1,4 +1,6 @@
-FROM rust:bookworm AS builder
+# Trixie, not bookworm: the prebuilt ONNX Runtime that `ort` downloads needs
+# glibc 2.38+ (`__isoc23_strtol`), which bookworm's 2.36 does not provide.
+FROM rust:trixie AS builder
 
 WORKDIR /app
 
@@ -19,7 +21,7 @@ RUN mkdir -p /out/lib \
     && cp target/release/clauseguard-runner /out/ \
     && find target/release -name 'libonnxruntime.so*' -exec cp {} /out/lib/ \;
 
-FROM debian:bookworm-slim
+FROM debian:trixie-slim
 
 # libgomp1 is required by ONNX Runtime; libstdc++6 by the Pdfium shared object.
 RUN apt-get update \
