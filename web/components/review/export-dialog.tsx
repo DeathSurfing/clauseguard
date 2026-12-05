@@ -162,8 +162,7 @@ export function ExportDialog({
 
         <p className="text-[11px] leading-relaxed text-muted">
           The DOCX marks accepted redlines as native tracked changes authored
-          by ClauseGuard. Escalated clauses stay unedited and appear in the
-          export summary.
+          by ClauseGuard. Escalated clauses stay unedited.
         </p>
 
         {USE_MOCK ? (
