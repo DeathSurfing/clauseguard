@@ -305,13 +305,13 @@ export async function uploadDocument(
       ) {
         throw cancelledError();
       }
-      options.onFallback?.(localFailureReason(error));
       if (preparedRows !== null && preparedRows > 512) {
         throw new ApiError(
           "local_failed_large",
           "On-device analysis failed in this browser. This contract is too large for the server fallback. Open it in Chrome or Edge.",
         );
       }
+      options.onFallback?.(localFailureReason(error));
       // Small documents can still use the server path below.
     }
   }
