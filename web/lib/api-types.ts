@@ -104,6 +104,37 @@ export interface ApiAnalyzeResponse {
   clauses: ApiClauseFindings[];
 }
 
+/** Response of `POST /v1/analyze/jobs`: 202 with a job to poll. */
+export interface ApiAnalyzeJobStart {
+  job_id: string;
+}
+
+export type ApiAnalyzeJobStatus =
+  | "running"
+  | "succeeded"
+  | "failed"
+  | "cancelled";
+
+/** One clause-by-rule checkpoint. Clause and rule are 1-based. */
+export interface ApiAnalyzeJobProgress {
+  clause: number;
+  clauses: number;
+  rule: number;
+  rules: number;
+  done: number;
+  total: number;
+}
+
+/** Response of `GET /v1/analyze/jobs/{job_id}`. */
+export interface ApiAnalyzeJobView {
+  job_id: string;
+  status: ApiAnalyzeJobStatus;
+  progress: ApiAnalyzeJobProgress;
+  /** The completed `/v1/analyze` response; present only when `succeeded`. */
+  result: ApiAnalyzeResponse | null;
+  error: string | null;
+}
+
 export interface ApiFindingsResponse {
   document_id: string;
   clauses: ApiClauseFindings[];

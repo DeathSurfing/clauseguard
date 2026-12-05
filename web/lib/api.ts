@@ -1,5 +1,10 @@
 import { mapAnalyze, mapPlaybook } from "./api-map";
-import type { ApiAnalyzeResponse, ApiPlaybook } from "./api-types";
+import type {
+  ApiAnalyzeJobProgress,
+  ApiAnalyzeJobStart,
+  ApiAnalyzeJobView,
+  ApiPlaybook,
+} from "./api-types";
 import { ApiError } from "./errors";
 import { request } from "./http";
 import {
@@ -46,56 +51,166 @@ export async function listDocuments(): Promise<Document[]> {
   return listLocalDocuments();
 }
 
+/** How often the browser checks a running analysis. */
+const POLL_INTERVAL_MS = 800;
+
+/** Progress reported while a live analysis runs. */
+export type AnalysisProgress = ApiAnalyzeJobProgress;
+
+export interface UploadOptions {
+  /** Called after every poll with the latest clause and rule checkpoint. */
+  onProgress?: (progress: AnalysisProgress) => void;
+  /** Abort the start or a poll. The job is deleted before the abort surfaces. */
+  signal?: AbortSignal;
+}
+
+/** A caller abort or a server-side cancellation. The UI shows no error for it. */
+export function isUploadCancelled(error: unknown): boolean {
+  return error instanceof ApiError && error.code === "cancelled";
+}
+
+function cancelledError(): ApiError {
+  return new ApiError("cancelled", "The analysis was cancelled.");
+}
+
+function isAbortError(error: unknown): boolean {
+  return error instanceof Error && error.name === "AbortError";
+}
+
+/**
+ * Fire-and-forget cleanup. A job the browser cannot delete expires on the
+ * server after 30 minutes, so this never replaces the original error.
+ */
+function discardJob(jobId: string): void {
+  void request<void>(`/analyze/jobs/${jobId}`, {
+    method: "DELETE",
+    keepalive: true,
+  }).catch(() => {});
+}
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(cancelledError());
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(cancelledError());
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+async function pollAnalysis(
+  jobId: string,
+  options: UploadOptions,
+): Promise<ApiAnalyzeJobView> {
+  for (;;) {
+    const view = await request<ApiAnalyzeJobView>(`/analyze/jobs/${jobId}`, {
+      cache: "no-store",
+      signal: options.signal,
+    });
+    options.onProgress?.(view.progress);
+    if (view.status === "succeeded") return view;
+    if (view.status === "failed") {
+      throw new ApiError(
+        "analysis_failed",
+        view.error ?? "The analysis failed. Try another file.",
+      );
+    }
+    if (view.status === "cancelled") throw cancelledError();
+    await sleep(POLL_INTERVAL_MS, options.signal);
+  }
+}
+
 /**
  * Analyze a DOCX or PDF and keep the result in this browser: the original
  * bytes, the playbook snapshot, the clauses and findings, and a succeeded job.
+ *
+ * Live mode starts an analysis job and polls it with short requests, so a
+ * proxy request timeout cannot abort the model call. Cancelling deletes the
+ * job before the abort reaches the caller.
  */
-export async function uploadDocument(file: File): Promise<Document> {
+export async function uploadDocument(
+  file: File,
+  options: UploadOptions = {},
+): Promise<Document> {
   if (USE_MOCK) return mockUploadDocument(file);
 
-  const body = new FormData();
-  body.append("file", file);
-  const raw = await request<ApiAnalyzeResponse>("/analyze", {
-    method: "POST",
-    body,
-  });
-  const playbook = await getPlaybook();
+  let jobId: string | null = null;
+  try {
+    // Load the rules first so a failing playbook costs no model time.
+    const playbook = await loadPlaybook(options.signal);
+    if (options.signal?.aborted) throw cancelledError();
 
-  // The job id equals the document id so `getJob` is a direct lookup.
-  const id = crypto.randomUUID();
-  const now = new Date().toISOString();
-  const mapped = mapAnalyze(raw, id, id);
-  const steps = mapped.clauseCount * playbook.rules.length;
-  const record: LocalDocumentRecord = {
-    id,
-    filename: file.name,
-    kind: mapped.kind,
-    sizeBytes: file.size,
-    sha256: mapped.sha256,
-    language: mapped.language,
-    createdAt: now,
-    updatedAt: now,
-    bytes: await file.arrayBuffer(),
-    model: mapped.model,
-    playbook,
-    groups: mapped.groups,
-    job: {
+    const body = new FormData();
+    body.append("file", file);
+    const started = await request<ApiAnalyzeJobStart>("/analyze/jobs", {
+      method: "POST",
+      body,
+      signal: options.signal,
+    });
+    jobId = started.job_id;
+
+    const view = await pollAnalysis(jobId, options);
+    if (!view.result) {
+      throw new ApiError(
+        "analysis_failed",
+        "The analysis finished without a result. Try another file.",
+      );
+    }
+
+    // The stored job id equals the document id so `getJob` is a direct lookup.
+    const id = crypto.randomUUID();
+    const now = new Date().toISOString();
+    const mapped = mapAnalyze(view.result, id, id);
+    const steps = mapped.clauseCount * playbook.rules.length;
+    const record: LocalDocumentRecord = {
       id,
-      documentId: id,
-      kind: "audit",
-      status: "succeeded",
-      rules: playbook.rules.map((rule) => rule.id),
-      totalSteps: steps,
-      doneSteps: steps,
-      errorCode: null,
-      errorMessage: null,
-      startedAt: now,
-      finishedAt: now,
-    },
-  };
+      filename: file.name,
+      kind: mapped.kind,
+      sizeBytes: file.size,
+      sha256: mapped.sha256,
+      language: mapped.language,
+      createdAt: now,
+      updatedAt: now,
+      bytes: await file.arrayBuffer(),
+      model: mapped.model,
+      playbook,
+      groups: mapped.groups,
+      job: {
+        id,
+        documentId: id,
+        kind: "audit",
+        status: "succeeded",
+        rules: playbook.rules.map((rule) => rule.id),
+        totalSteps: steps,
+        doneSteps: steps,
+        errorCode: null,
+        errorMessage: null,
+        startedAt: now,
+        finishedAt: now,
+      },
+    };
 
-  await saveLocalDocument(record);
-  return toLocalDocument(record);
+    await saveLocalDocument(record);
+    return toLocalDocument(record);
+  } catch (error) {
+    if (jobId) discardJob(jobId);
+    if (
+      options.signal?.aborted ||
+      isAbortError(error) ||
+      isUploadCancelled(error)
+    ) {
+      throw cancelledError();
+    }
+    throw error;
+  }
 }
 
 export async function getJob(jobId: string): Promise<AuditJob> {
@@ -128,10 +243,16 @@ export async function resolveConflict(
 }
 
 /** The playbook that audits run against. Served by `GET /v1/rules`. */
-export async function getPlaybook(): Promise<Playbook> {
+export function getPlaybook(): Promise<Playbook> {
+  return loadPlaybook();
+}
+
+async function loadPlaybook(signal?: AbortSignal): Promise<Playbook> {
   if (USE_MOCK) return mockGetPlaybook();
   try {
-    const playbook = mapPlaybook(await request<ApiPlaybook>("/rules"));
+    const playbook = mapPlaybook(
+      await request<ApiPlaybook>("/rules", { signal }),
+    );
     try {
       await cachePlaybook(playbook);
     } catch {

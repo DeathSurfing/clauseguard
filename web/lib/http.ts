@@ -27,6 +27,7 @@ export async function request<T>(
 ): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, init);
   if (!response.ok) throw await failure(response);
+  if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }
 

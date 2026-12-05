@@ -8,12 +8,19 @@ import {
   Upload,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useRef, useState, type DragEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent } from "react";
 
-import { uploadDocument, USE_MOCK } from "@/lib/api";
+import {
+  isUploadCancelled,
+  uploadDocument,
+  USE_MOCK,
+  type AnalysisProgress,
+} from "@/lib/api";
+import { ApiError } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 
 import { Button } from "./ui/button";
+import { Progress } from "./ui/progress";
 
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 
@@ -28,16 +35,46 @@ function validate(file: File): string | null {
   return null;
 }
 
+function analysisStatus(progress: AnalysisProgress | null): string {
+  if (!progress || progress.clauses === 0) return "Starting the analysis…";
+  return `Analyzing clause ${progress.clause} of ${progress.clauses}, rule ${progress.rule} of ${progress.rules}`;
+}
+
+function analysisPercent(progress: AnalysisProgress | null): number {
+  if (!progress || progress.total === 0) return 0;
+  return Math.min(100, Math.round((progress.done / progress.total) * 100));
+}
+
+function uploadError(error: unknown): string {
+  if (error instanceof ApiError && error.code === "analysis_busy") {
+    return "Another analysis is already running. Wait for it to finish, then upload again.";
+  }
+  return error instanceof Error
+    ? error.message
+    : "The upload failed. Try again.";
+}
+
 export function UploadDropzone() {
   const inputRef = useRef<HTMLInputElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
   const queryClient = useQueryClient();
   const router = useRouter();
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [added, setAdded] = useState<string | null>(null);
+  const [progress, setProgress] = useState<AnalysisProgress | null>(null);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const controllerRef = useRef<AbortController | null>(null);
 
   const mutation = useMutation({
-    mutationFn: uploadDocument,
+    mutationFn: (file: File) => {
+      const controller = new AbortController();
+      controllerRef.current = controller;
+      return uploadDocument(file, {
+        signal: controller.signal,
+        onProgress: setProgress,
+      });
+    },
     onSuccess: (document) => {
       setAdded(document.filename);
       setError(null);
@@ -47,16 +84,39 @@ export function UploadDropzone() {
     },
     onError: (mutationError) => {
       setAdded(null);
-      setError(
-        mutationError instanceof Error
-          ? mutationError.message
-          : "The upload failed. Try again.",
-      );
+      if (isUploadCancelled(mutationError)) {
+        setError(null);
+        return;
+      }
+      setError(uploadError(mutationError));
+    },
+    onSettled: () => {
+      controllerRef.current = null;
+      setProgress(null);
     },
   });
 
+  useEffect(() => {
+    if (!mutation.isPending) {
+      setElapsedSeconds(0);
+      return;
+    }
+    const startedAt = mutation.submittedAt || Date.now();
+    const tick = () =>
+      setElapsedSeconds(
+        Math.max(0, Math.floor((Date.now() - startedAt) / 1000)),
+      );
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [mutation.isPending, mutation.submittedAt]);
+
+  // Leaving the page abandons the upload: aborting deletes the server job and
+  // prevents a late success from navigating away from where the user went.
+  useEffect(() => () => controllerRef.current?.abort(), []);
+
   const submit = (file: File | null | undefined) => {
-    if (!file) return;
+    if (!file || mutation.isPending) return;
     const problem = validate(file);
     if (problem) {
       setAdded(null);
@@ -65,8 +125,19 @@ export function UploadDropzone() {
     }
     setError(null);
     setAdded(null);
+    setProgress(null);
+    setElapsedSeconds(0);
     mutation.mutate(file);
   };
+
+  const cancel = () => {
+    controllerRef.current?.abort();
+    // The progress region unmounts, so keep keyboard focus in the panel.
+    panelRef.current?.focus({ preventScroll: true });
+  };
+
+  const showProgress = mutation.isPending && !USE_MOCK;
+  const percent = analysisPercent(progress);
 
   const handleDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
@@ -76,7 +147,9 @@ export function UploadDropzone() {
 
   return (
     <section
+      ref={panelRef}
       aria-labelledby="upload-heading"
+      tabIndex={-1}
       className="rounded-lg border border-line bg-panel"
     >
       <div className="border-b border-line px-4 py-3">
@@ -134,6 +207,37 @@ export function UploadDropzone() {
             }}
           />
         </div>
+
+        {showProgress ? (
+          <div
+            role="group"
+            aria-label="Contract analysis"
+            tabIndex={0}
+            className="mt-3 rounded-md border border-line bg-panel-muted px-3 py-3"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm font-medium text-ink">
+                <Loader2
+                  aria-hidden
+                  className="size-3.5 shrink-0 self-center animate-spin text-accent"
+                />
+                <span aria-live="polite">{analysisStatus(progress)}</span>
+                <span className="text-xs font-normal tabular-nums text-muted">
+                  {elapsedSeconds}s elapsed
+                </span>
+              </p>
+              <Button variant="secondary" size="sm" onClick={cancel}>
+                Cancel
+              </Button>
+            </div>
+            <Progress
+              value={percent}
+              max={100}
+              label="Contract analysis progress"
+              className="mt-2.5 h-2"
+            />
+          </div>
+        ) : null}
 
         {error ? (
           <p
