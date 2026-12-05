@@ -7,9 +7,10 @@ import {
   TriangleAlert,
   Upload,
 } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useRef, useState, type DragEvent } from "react";
 
-import { uploadDocument, USE_MOCK } from "@/lib/api";
+import { startAudit, uploadDocument, USE_MOCK } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 import { Button } from "./ui/button";
@@ -30,16 +31,28 @@ function validate(file: File): string | null {
 export function UploadDropzone() {
   const inputRef = useRef<HTMLInputElement>(null);
   const queryClient = useQueryClient();
+  const router = useRouter();
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [added, setAdded] = useState<string | null>(null);
 
   const mutation = useMutation({
     mutationFn: uploadDocument,
-    onSuccess: (document) => {
+    onSuccess: async (document) => {
       setAdded(document.filename);
       setError(null);
       void queryClient.invalidateQueries({ queryKey: ["documents"] });
+      if (USE_MOCK) return;
+      try {
+        await startAudit(document.id);
+        router.push(`/documents/${document.id}/review`);
+      } catch (startError) {
+        setError(
+          startError instanceof Error
+            ? startError.message
+            : "The document uploaded, but the audit could not start.",
+        );
+      }
     },
     onError: (mutationError) => {
       setAdded(null);

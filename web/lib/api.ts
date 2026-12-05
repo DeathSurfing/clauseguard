@@ -1,5 +1,21 @@
 import { ApiError } from "./errors";
 import {
+  mapDocument,
+  mapFinding,
+  mapJob,
+  mapPlaybook,
+  mapReview,
+} from "./api-map";
+import type {
+  ApiDocumentList,
+  ApiDocumentSummary,
+  ApiFinding,
+  ApiFindingsResponse,
+  ApiJob,
+  ApiPlaybook,
+  ApiStartAudit,
+} from "./api-types";
+import {
   mockGetFindings,
   mockGetJob,
   mockGetPlaybook,
@@ -16,6 +32,7 @@ import type {
   FindingPatch,
   Language,
   Playbook,
+  PlaybookRef,
   ReviewPayload,
   StartAuditResponse,
 } from "./types";
@@ -57,73 +74,137 @@ function jsonInit(method: string, body: unknown): RequestInit {
   };
 }
 
-export function listDocuments(): Promise<Document[]> {
-  return USE_MOCK ? mockListDocuments() : request<Document[]>("/documents");
+export async function listDocuments(): Promise<Document[]> {
+  if (USE_MOCK) return mockListDocuments();
+  const raw = await request<ApiDocumentList>("/documents");
+  return raw.documents.map((document) => mapDocument(document, ""));
 }
 
-export function uploadDocument(file: File): Promise<Document> {
+export async function uploadDocument(file: File): Promise<Document> {
   if (USE_MOCK) return mockUploadDocument(file);
   const body = new FormData();
   body.append("file", file);
-  return request<Document>("/documents", { method: "POST", body });
+  const raw = await request<ApiDocumentSummary>("/documents", {
+    method: "POST",
+    body,
+  });
+  return mapDocument(raw, "");
 }
 
-export function startAudit(
+export async function startAudit(
   documentId: string,
   options: { rules?: string[]; language?: Language } = {},
 ): Promise<StartAuditResponse> {
   if (USE_MOCK) return mockStartAudit(documentId);
-  return request<StartAuditResponse>(
+  const raw = await request<ApiStartAudit>(
     `/documents/${encodeURIComponent(documentId)}/audit`,
     jsonInit("POST", options),
   );
+  return { jobId: raw.job_id };
 }
 
-export function getJob(jobId: string): Promise<AuditJob> {
-  return USE_MOCK
-    ? mockGetJob(jobId)
-    : request<AuditJob>(`/jobs/${encodeURIComponent(jobId)}`);
+export async function getJob(jobId: string): Promise<AuditJob> {
+  if (USE_MOCK) return mockGetJob(jobId);
+  return mapJob(await request<ApiJob>(`/jobs/${encodeURIComponent(jobId)}`));
 }
 
 export function getFindings(documentId: string): Promise<ReviewPayload> {
   return USE_MOCK
     ? mockGetFindings(documentId)
-    : request<ReviewPayload>(
-        `/documents/${encodeURIComponent(documentId)}/findings`,
-      );
+    : loadLiveReview(documentId);
 }
 
-export function patchFinding(
+export async function patchFinding(
   findingId: string,
   patch: FindingPatch,
 ): Promise<Finding> {
-  return USE_MOCK
-    ? mockPatchFinding(findingId, patch)
-    : request<Finding>(
-        `/findings/${encodeURIComponent(findingId)}`,
-        jsonInit("PATCH", patch),
-      );
+  if (USE_MOCK) return mockPatchFinding(findingId, patch);
+  const raw = await request<ApiFinding>(
+    `/findings/${encodeURIComponent(findingId)}`,
+    jsonInit("PATCH", {
+      status: patch.status === "open" ? "pending" : patch.status,
+      edited_replacement: patch.editedReplacement ?? null,
+    }),
+  );
+  return mapFinding(raw, "");
 }
 
-export function resolveConflict(
+export async function resolveConflict(
+  documentId: string,
   clauseId: string,
   findingId: string,
 ): Promise<ReviewPayload> {
-  return USE_MOCK
-    ? mockResolveConflict(clauseId, findingId)
-    : request<ReviewPayload>(
-        `/clauses/${encodeURIComponent(clauseId)}/resolve`,
-        jsonInit("POST", { finding_id: findingId }),
-      );
+  if (USE_MOCK) return mockResolveConflict(clauseId, findingId);
+  await request<unknown>(
+    `/documents/${encodeURIComponent(documentId)}/clauses/${encodeURIComponent(clauseId)}/resolve`,
+    jsonInit("POST", { finding_id: findingId }),
+  );
+  return getFindings(documentId);
 }
 
-/** The playbook that audits run against. Served by the existing `GET /v1/rules`. */
-export function getPlaybook(): Promise<Playbook> {
-  return USE_MOCK
-    ? mockGetPlaybook()
-    : request<Playbook>("/rules");
+/** The playbook that audits run against. Served by `GET /v1/rules`. */
+export async function getPlaybook(): Promise<Playbook> {
+  if (USE_MOCK) return mockGetPlaybook();
+  return mapPlaybook(await request<ApiPlaybook>("/rules"));
 }
 
 export function documentExportUrl(documentId: string): string {
   return `${API_BASE}/documents/${encodeURIComponent(documentId)}/export.docx`;
+}
+
+async function loadLiveReview(documentId: string): Promise<ReviewPayload> {
+  const [summary, playbook] = await Promise.all([
+    request<ApiDocumentSummary>(
+      `/documents/${encodeURIComponent(documentId)}`,
+    ),
+    getPlaybook(),
+  ]);
+  const document = mapDocument(summary, playbook.version);
+  const playbookRef: PlaybookRef = {
+    version: playbook.version,
+    jurisdiction: playbook.jurisdiction,
+    disclaimer: playbook.disclaimer,
+  };
+  const job = summary.latest_job_id
+    ? mapJob(
+        await request<ApiJob>(
+          `/jobs/${encodeURIComponent(summary.latest_job_id)}`,
+        ),
+      )
+    : null;
+
+  if (job && (job.status === "queued" || job.status === "running")) {
+    return {
+      document: { ...document, status: "auditing" },
+      job,
+      playbook: playbookRef,
+      rules: [],
+      groups: [],
+    };
+  }
+
+  if (job?.status === "failed") {
+    return {
+      document: {
+        ...document,
+        status: "failed",
+        errorCode: job.errorCode,
+        errorMessage: job.errorMessage,
+      },
+      job,
+      playbook: playbookRef,
+      rules: [],
+      groups: [],
+    };
+  }
+
+  const findings = await request<ApiFindingsResponse>(
+    `/documents/${encodeURIComponent(documentId)}/findings`,
+  );
+  return mapReview(
+    findings,
+    { ...document, status: "ready" },
+    job,
+    playbook,
+  );
 }

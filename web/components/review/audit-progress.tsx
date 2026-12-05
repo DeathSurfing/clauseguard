@@ -78,7 +78,11 @@ export function AuditProgress({ payload }: { payload: ReviewPayload }) {
               </p>
               <p>
                 {document.clauseCount} clauses ·{" "}
-                {job ? `${job.rules.length} rules` : "playbook queued"}
+                {job
+                  ? job.rules.length > 0
+                    ? `${job.rules.length} rules`
+                    : "playbook"
+                  : "playbook queued"}
               </p>
             </div>
           </>

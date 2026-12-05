@@ -153,7 +153,7 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
     }: {
       clauseId: string;
       findingId: string;
-    }) => resolveConflict(clauseId, findingId),
+    }) => resolveConflict(documentId, clauseId, findingId),
     onMutate: async ({ clauseId, findingId }) => {
       await queryClient.cancelQueries({ queryKey });
       const previous = queryClient.getQueryData<ReviewPayload>(queryKey);
