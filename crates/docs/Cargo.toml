@@ -8,6 +8,7 @@ publish = false
 
 [dependencies]
 hex = "0.4"
+quick-xml = "0.42"
 roxmltree = "0.21"
 serde = { version = "1", features = ["derive"] }
 sha2 = "0.11"

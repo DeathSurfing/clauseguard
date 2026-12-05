@@ -10,11 +10,15 @@ use roxmltree::Node;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+mod export;
+
+pub use export::{apply_redlines, Redline, RevisionMeta};
+
 /// OLE compound-file signature. A file that starts with it is an encrypted
 /// OOXML package or a legacy binary DOC, which this reader cannot open.
 const OLE_MAGIC: [u8; 8] = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
 
-const DOCUMENT_PART: &str = "word/document.xml";
+pub(crate) const DOCUMENT_PART: &str = "word/document.xml";
 const COMMENTS_PART: &str = "word/comments.xml";
 const MACROS_PART: &str = "word/vbaProject.bin";
 const SIGNATURE_PREFIX: &str = "_xmlsignatures/";
@@ -111,6 +115,10 @@ pub enum DocxError {
     MissingPart { name: String },
     #[error("invalid document XML: {message}")]
     Xml { message: String },
+    #[error("anchor {anchor} is not a body paragraph in the document")]
+    AnchorNotFound { anchor: String },
+    #[error("paragraph {anchor} already carries a ClauseGuard revision")]
+    RevisionConflict { anchor: String },
 }
 
 /// Why a document body could not be split into clauses.
