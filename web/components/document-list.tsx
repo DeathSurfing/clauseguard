@@ -4,6 +4,7 @@ import {
   ArrowRight,
   FileText,
   Inbox,
+  Trash2,
   TriangleAlert,
 } from "lucide-react";
 import Link from "next/link";
@@ -19,6 +20,7 @@ interface DocumentListProps {
   isLoading: boolean;
   error: unknown;
   onRetry: () => void;
+  onDelete?: (document: Document) => void;
 }
 
 export function DocumentList({
@@ -26,6 +28,7 @@ export function DocumentList({
   isLoading,
   error,
   onRetry,
+  onDelete,
 }: DocumentListProps) {
   if (isLoading) {
     return (
@@ -98,7 +101,7 @@ export function DocumentList({
                 Uploaded
               </th>
               <th scope="col" className="px-4 py-2.5">
-                <span className="sr-only">Open</span>
+                <span className="sr-only">Actions</span>
               </th>
             </tr>
           </thead>
@@ -147,13 +150,25 @@ export function DocumentList({
                     {formatDate(document.createdAt)}
                   </td>
                   <td className="px-4 py-3 text-right">
-                    <Link
-                      href={`/documents/${document.id}/review`}
-                      className="inline-flex items-center gap-1 text-xs font-medium text-accent-ink hover:underline"
-                    >
-                      {actionLabel}
-                      <ArrowRight aria-hidden className="size-3.5" />
-                    </Link>
+                    <div className="flex items-center justify-end gap-2">
+                      <Link
+                        href={`/documents/${document.id}/review`}
+                        className="inline-flex items-center gap-1 text-xs font-medium text-accent-ink hover:underline"
+                      >
+                        {actionLabel}
+                        <ArrowRight aria-hidden className="size-3.5" />
+                      </Link>
+                      {onDelete ? (
+                        <button
+                          type="button"
+                          aria-label={`Delete ${document.filename}`}
+                          onClick={() => onDelete(document)}
+                          className="rounded-sm p-1 text-muted transition-colors hover:bg-sunken hover:text-risk-critical"
+                        >
+                          <Trash2 aria-hidden className="size-3.5" />
+                        </button>
+                      ) : null}
+                    </div>
                   </td>
                 </tr>
               );

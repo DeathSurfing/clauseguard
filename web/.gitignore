@@ -11,3 +11,8 @@ next-env.d.ts
 
 .DS_Store
 *.log
+
+# Playwright
+/test-results/
+/playwright-report/
+/blob-report/

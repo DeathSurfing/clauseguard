@@ -5,6 +5,7 @@ import { request } from "./http";
 import {
   cachePlaybook,
   cachedPlaybook,
+  deleteLocalDocument,
   exportLocalDocument,
   getLocalDocument,
   listLocalDocuments,
@@ -165,4 +166,12 @@ export async function exportDocument(documentId: string): Promise<Blob> {
     throw new ApiError("unsupported", "Mock mode has no binary export.");
   }
   return exportLocalDocument(documentId);
+}
+
+/** Remove one document and its decisions from this browser. */
+export async function deleteDocument(documentId: string): Promise<void> {
+  if (USE_MOCK) {
+    throw new ApiError("unsupported", "Mock mode does not implement delete.");
+  }
+  return deleteLocalDocument(documentId);
 }

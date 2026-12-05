@@ -1,9 +1,10 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 
-import { listDocuments, USE_MOCK } from "@/lib/api";
+import { deleteDocument, listDocuments, USE_MOCK } from "@/lib/api";
+import type { Document } from "@/lib/types";
 import { plural } from "@/lib/utils";
 
 import { DocumentList } from "./document-list";
@@ -33,6 +34,30 @@ export function DocumentsHome() {
     (total, document) => total + document.clauseCount,
     0,
   );
+
+  const deleteMutation = useMutation({
+    mutationFn: (document: Document) => deleteDocument(document.id),
+    onSuccess: () => {
+      void query.refetch();
+    },
+    onError: (deleteError) => {
+      window.alert(
+        deleteError instanceof Error
+          ? deleteError.message
+          : "The document could not be deleted.",
+      );
+    },
+  });
+
+  const requestDelete = (document: Document) => {
+    if (
+      window.confirm(
+        `Delete ${document.filename} from this browser? This cannot be undone.`,
+      )
+    ) {
+      deleteMutation.mutate(document);
+    }
+  };
 
   return (
     <div className="flex flex-col gap-6">
@@ -78,6 +103,7 @@ export function DocumentsHome() {
             onRetry={() => {
               void query.refetch();
             }}
+            onDelete={USE_MOCK ? undefined : requestDelete}
           />
         </section>
 
