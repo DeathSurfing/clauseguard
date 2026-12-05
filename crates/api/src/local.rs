@@ -40,9 +40,10 @@ use crate::{
 /// A single prepare/complete pair is a transient batch, not a stored document.
 const BATCH_TTL: Duration = Duration::from_secs(10 * 60);
 
-/// The browser forwards only logits. A larger document falls back to the
-/// server path rather than shipping megabytes of tensors to the browser.
-const MAX_ROWS: usize = 512;
+/// The browser forwards only logits, so the prepared tensors are the payload.
+/// One hundred clauses (2,400 rows) covers a normal commercial contract; a
+/// larger document falls back to the server path.
+const MAX_ROWS: usize = 2_400;
 
 pub struct LocalInference {
     pub tokenizer: HfTokenizer,

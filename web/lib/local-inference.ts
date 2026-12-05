@@ -14,8 +14,7 @@ export const LOCAL_INFERENCE_ENABLED =
   process.env.NEXT_PUBLIC_LOCAL_INFERENCE === "true";
 
 export const LOCAL_MODEL_URL =
-  process.env.NEXT_PUBLIC_LOCAL_MODEL_URL ??
-  "https://huggingface.co/DeathSurfing/clauseguard-laya-base-onnx/resolve/main/int4/model.onnx";
+  process.env.NEXT_PUBLIC_LOCAL_MODEL_URL ?? "/models/int4/model.onnx";
 
 export function supportsLocalInference(): boolean {
   return typeof navigator !== "undefined" && "gpu" in navigator;
@@ -24,7 +23,8 @@ export function supportsLocalInference(): boolean {
 export type LocalWorkerProgress =
   | { type: "download"; loaded: number; total: number }
   | { type: "initializing" }
-  | { type: "ready" };
+  | { type: "ready" }
+  | { type: "progress"; done: number; total: number };
 
 export interface LocalOutput {
   logits: Float32Array;
@@ -110,9 +110,12 @@ export function runLocalBatch(
         | { type: "download"; loaded: number; total: number }
         | { type: "initializing" }
         | { type: "ready" }
+        | { type: "progress"; done: number; total: number }
         | { type: "result"; logits: Float32Array; act_logits: Float32Array }
         | { type: "error"; message: string };
       if (message.type === "download") {
+        options.onProgress?.(message);
+      } else if (message.type === "progress") {
         options.onProgress?.(message);
       } else if (message.type === "initializing" || message.type === "ready") {
         options.onProgress?.(message);

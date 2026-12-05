@@ -12,6 +12,14 @@ ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
+# The browser downloads the int4 model from this origin, not Hugging Face.
+RUN apk add --no-cache ca-certificates curl \
+    && mkdir -p public/models/int4 \
+    && curl -fsSL \
+        "https://huggingface.co/DeathSurfing/clauseguard-laya-base-onnx/resolve/main/int4/model.onnx" \
+        -o public/models/int4/model.onnx \
+    && test -s public/models/int4/model.onnx
+
 # NEXT_PUBLIC_* values and the rewrite origin are compiled into the build.
 ARG NEXT_PUBLIC_USE_MOCK=false
 ARG NEXT_PUBLIC_LOCAL_INFERENCE=true

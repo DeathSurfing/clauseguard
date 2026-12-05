@@ -44,7 +44,10 @@ function analysisStatus(progress: AnalysisProgress | null): string {
     return `Downloading the on-device model ${progress.downloadPercent ?? 0}%`;
   }
   if (progress?.phase === "inference") {
-    return "Running the analysis on your device";
+    if (progress.clauses > 0) {
+      return `Running on your device: clause ${progress.clause} of ${progress.clauses}`;
+    }
+    return "Starting the on-device model…";
   }
   if (!progress || progress.clauses === 0) return "Starting the analysis…";
   return `Analyzing clause ${progress.clause} of ${progress.clauses}, rule ${progress.rule} of ${progress.rules}`;

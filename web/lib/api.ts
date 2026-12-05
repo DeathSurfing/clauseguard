@@ -256,6 +256,25 @@ export async function uploadDocument(
               done: percent,
               total: 100,
             });
+          } else if (progress.type === "progress") {
+            const rowsPerClause =
+              clauses > 0 ? prepared.batch.count / clauses : 0;
+            const clause =
+              rowsPerClause > 0
+                ? Math.min(
+                    clauses,
+                    Math.max(1, Math.ceil(progress.done / rowsPerClause)),
+                  )
+                : 1;
+            options.onProgress?.({
+              phase: "inference",
+              clause,
+              clauses,
+              rule: 1,
+              rules: 1,
+              done: progress.done,
+              total: progress.total,
+            });
           } else {
             options.onProgress?.({
               phase: "inference",

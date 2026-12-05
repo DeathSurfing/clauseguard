@@ -41,11 +41,22 @@ set, and the base model is not legal-tuned.
 - Use **fp16** when decision fidelity matters most. It matches fp32 on the
   fixture and is the fastest variant at 1024 tokens.
 - Use **int4** when first-load size dominates. It is about 3x smaller than
-  fp16 with the tokenizer, keeps WebGPU acceleration, and stays under 300 ms
-  per clause at 1024 tokens.
+  fp16 with the tokenizer and keeps WebGPU acceleration.
 - Drop **int8** for browser inference. ORT Web does not accelerate
   `MatMulInteger` on WebGPU, so it fell back to the CPU and was both slower
   and less accurate than int4.
+
+## Large documents
+
+A real 80-clause PDF produced 1,920 rows, a 42 MB prepared batch, and a
+1,024-token sequence length. Int4 runs it in 24-row chunks, but each chunk of
+24 long rows takes about 12 seconds on an RTX 4080. The whole document is
+therefore several minutes of local GPU time. On a MacBook the same work will
+take longer, although it never leaves the device.
+
+fp16 is about three times faster at 1,024 tokens. If long contracts are the
+main workload, fp16 is the better browser default despite its 646 MB download.
+Int4 remains the right choice when bandwidth is the hard constraint.
 
 ## Implemented browser path
 

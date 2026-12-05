@@ -16,3 +16,6 @@ next-env.d.ts
 /test-results/
 /playwright-report/
 /blob-report/
+
+# On-device model artifact, served from the deployed image.
+/public/models/

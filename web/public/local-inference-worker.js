@@ -16,6 +16,7 @@ ort.env.wasm.numThreads = 1;
 ort.env.logLevel = "error";
 
 const CACHE_NAME = "clauseguard-model-int4-v1";
+const CHUNK_ROWS = 24;
 let sessionPromise = null;
 
 function post(message, transfer) {
@@ -103,25 +104,65 @@ self.onmessage = async (event) => {
     const session = await ensureSession(message.modelUrl);
     const { batch } = message;
     const count = batch.count;
-    const feeds = {
-      input_ids: int64Tensor(batch.input_ids, [count, batch.sequence_length]),
-      attention_mask: int64Tensor(batch.attention_mask, [
-        count,
-        batch.sequence_length,
-      ]),
-      marker_pos: int64Tensor(batch.marker_pos, [
-        count,
-        batch.marker_count,
-      ]),
-      marker_mask: boolTensor(batch.marker_mask, [
-        count,
-        batch.marker_count,
-      ]),
-      qtype: int64Tensor(batch.qtype, [count]),
-    };
-    const outputs = await session.run(feeds);
-    const logits = outputs.logits.data;
-    const actLogits = outputs.act_logits.data;
+    const sequenceLength = batch.sequence_length;
+    const markerCount = batch.marker_count;
+
+    const inputIds = int64Tensor(batch.input_ids, [count, sequenceLength]).data;
+    const attentionMask = int64Tensor(batch.attention_mask, [
+      count,
+      sequenceLength,
+    ]).data;
+    const markerPos = int64Tensor(batch.marker_pos, [
+      count,
+      markerCount,
+    ]).data;
+    const markerMask = boolTensor(batch.marker_mask, [
+      count,
+      markerCount,
+    ]).data;
+    const qtype = int64Tensor(batch.qtype, [count]).data;
+
+    let logits = null;
+    let actLogits = null;
+    for (let start = 0; start < count; start += CHUNK_ROWS) {
+      const end = Math.min(count, start + CHUNK_ROWS);
+      const rows = end - start;
+      const feeds = {
+        input_ids: new ort.Tensor(
+          "int64",
+          inputIds.slice(start * sequenceLength, end * sequenceLength),
+          [rows, sequenceLength],
+        ),
+        attention_mask: new ort.Tensor(
+          "int64",
+          attentionMask.slice(start * sequenceLength, end * sequenceLength),
+          [rows, sequenceLength],
+        ),
+        marker_pos: new ort.Tensor(
+          "int64",
+          markerPos.slice(start * markerCount, end * markerCount),
+          [rows, markerCount],
+        ),
+        marker_mask: new ort.Tensor(
+          "bool",
+          markerMask.slice(start * markerCount, end * markerCount),
+          [rows, markerCount],
+        ),
+        qtype: new ort.Tensor("int64", qtype.slice(start, end), [rows]),
+      };
+      const outputs = await session.run(feeds);
+      const chunkLogits = outputs.logits.data;
+      const chunkAct = outputs.act_logits.data;
+      const nAct = outputs.act_logits.dims[1];
+      if (!logits) {
+        logits = new Float32Array(count * markerCount);
+        actLogits = new Float32Array(count * nAct);
+      }
+      logits.set(chunkLogits, start * markerCount);
+      actLogits.set(chunkAct, start * nAct);
+      post({ type: "progress", done: end, total: count });
+    }
+
     post(
       {
         type: "result",
