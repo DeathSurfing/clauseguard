@@ -211,6 +211,22 @@ A training/serving mismatch here silently degrades accuracy. The fine-tuned
 base must be multilingual (mmBERT) for Hindi and Hinglish behavior. See
 [models/README.md](models/README.md) for the export and placement notes.
 
+### Using the public base model
+
+For local development, the public base Laya multilingual checkpoint from
+[`convaiinnovations/laya`](https://huggingface.co/convaiinnovations/laya) can
+stand in for the legal checkpoint. Export it to ONNX with the Laya SDK
+(`laya-rust/tools/export_onnx.py --model multilingual`), place it under
+`models/multilingual/`, and run:
+
+```bash
+MODEL_BACKEND=laya MODEL_DIR=models/multilingual cargo run -p clauseguard-runner
+```
+
+The base checkpoint is not legal-tuned. On contract clauses it tends to accept
+or escalate rather than redline, and its risk scores are not a statement of
+Indian law. Use it to verify the pipeline, not for review decisions.
+
 ## Playbook
 
 `playbooks/indic_legal.yaml` is the runtime policy. It defines:
@@ -236,6 +252,7 @@ missing citations, and output contracts that do not match the model questions.
 | --- | --- | --- |
 | `BIND_ADDR` | `0.0.0.0:8080` | HTTP listen address |
 | `MODEL_DIR` | `/models/clauseguard-laya-indic` | ONNX checkpoint directory |
+| `MODEL_BACKEND` | `laya` | `laya` for the checkpoint, `fake` for deterministic tests |
 | `PLAYBOOK_PATH` | `playbooks/indic_legal.yaml` | Playbook YAML |
 | `MODEL_REQUIRED` | `true` | Stop at startup if the model cannot load |
 | `DEVICE` | `cpu` | `cpu`, `cuda`, or `directml` |
