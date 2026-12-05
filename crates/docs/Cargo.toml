@@ -5,3 +5,11 @@ edition = "2021"
 rust-version = "1.92"
 license = "Apache-2.0"
 publish = false
+
+[dependencies]
+hex = "0.4"
+roxmltree = "0.21"
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.11"
+thiserror = "2"
+zip = { version = "9", default-features = false, features = ["deflate"] }
