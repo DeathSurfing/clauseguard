@@ -318,7 +318,7 @@ Keep the existing endpoints (`/health`, `/ready`, `/v1/rules`) and add:
 | `GET` | `/v1/jobs/{id}/events` | SSE: `progress`, `done`, `failed`. |
 | `GET` | `/v1/documents/{id}/findings` | Clause-grouped findings with decisions. |
 | `PATCH` | `/v1/findings/{id}` | `{status: accepted\|rejected\|acknowledged, edited_replacement?}`. |
-| `POST` | `/v1/clauses/{id}/resolve` | `{finding_id}`; accepts one redline and rejects the other candidates. |
+| `POST` | `/v1/documents/{id}/clauses/{clause_id}/resolve` | `{finding_id}`; accepts one redline and rejects the other candidates. |
 | `GET` | `/v1/documents/{id}/export.docx` | Streams tracked-changes DOCX. `409` if unresolved conflicts. |
 | `GET` | `/v1/documents/{id}/export.pdf` | Streams annotated PDF. `409` if no accepted redlines. |
 | `GET` | `/v1/documents/{id}/pdf` | Original PDF for the client viewer (range requests supported). |
