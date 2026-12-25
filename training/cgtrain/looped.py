@@ -541,6 +541,9 @@ def main():
         print(f"epoch {epoch + 1}: validation loss", {k: round(v, 4) for k, v in by_loops.items()}, flush=True)
         if epoch >= 0 and loss <= min(e["val_loss"] for e in curve if e["epoch"] > 0):
             save_checkpoint(student, tok, student_cfg, str(out_dir))
+            from .export import clean_tokenizer
+
+            clean_tokenizer(out_dir)
 
     if teacher is not None:
         teacher.to(device).eval().requires_grad_(False)

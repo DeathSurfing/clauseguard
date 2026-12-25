@@ -106,6 +106,9 @@ def train_once(train_rows, val_rows, out_dir, config, device):
         print(f"epoch {epoch + 1}: validation loss {loss:.4f}", flush=True)
         if epoch >= 0 and loss <= min(e["val_loss"] for e in curve if e["epoch"] > 0):
             save_checkpoint(model, tok, dict(cfg, fine_tuned=True, temperature=[1.0] * 3), str(out_dir))
+            from .export import clean_tokenizer
+
+            clean_tokenizer(out_dir)
 
     model.to(device)
     score(-1, None)

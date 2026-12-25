@@ -221,6 +221,9 @@ def main():
         if stage == "depth" and average(found) <= best:
             best = average(found)
             save_checkpoint(model, tok, cfg, str(out_dir))
+            from .export import clean_tokenizer
+
+            clean_tokenizer(out_dir)
             kept = entry
     seconds = time.perf_counter() - started
     peak = round(torch.cuda.max_memory_allocated(device) / 2**30, 2) if device.type == "cuda" else None
