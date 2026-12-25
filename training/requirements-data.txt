@@ -1,0 +1,5 @@
+# Everything `python -m cgtrain.data` needs. Python 3.12.
+huggingface_hub==1.33.0
+numpy==2.5.3
+pyarrow==25.0.0
+PyYAML==6.0.5
