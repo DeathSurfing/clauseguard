@@ -41,11 +41,16 @@ DoRy-style depth-distillation experiments.
     both the 1–3 loop elastic model (`small-loop`, `0.689`) and DoRy-style depth
     distillation (`small-depth`, `0.709`, `improved_on_validation: false` on both
     seeds). On short clause classification, 1 loop already matched 3 loops
-    (`val_loss` gap `< 0.002`), leaving no depth advantage to distill down.
-  - **Hindi clause typing:** Because training added 900+ US English clauses
-    beside only 19 synthetic Hindi clauses, Hindi clause typing on
-    `heldout_synthetic` dropped from `7/10` (`base`) to `4/10`
-    (`std-core_cuad_alea-s2`) and `5/10` (`small-plain-s0-48k-int8`).
+    (`val_loss` gap about `0.002`), leaving no depth advantage to distill down.
+    A follow-up with five unique layers made the loops do more work, but the
+    looped model still scored worse than the plain five-layer model on labelled
+    validation rows (Section 9). No looped model is recommended.
+  - **Hindi clause typing:** On the 10 Hindi clauses in `heldout_synthetic`,
+    typing dropped from `7/10` (`base`) to `4/10` (`std-core_cuad_alea-s2`) and
+    `5/10` (`small-plain-s0-48k-int8`). Training has only 19 Hindi clauses, all
+    synthetic. The added US English clauses do not explain the drop: `std-core-s2`
+    has none and also scored `4/10`, while the LEDGAR arm has the most and scored
+    `9/10`. Ten clauses and one seed per arm cannot settle the cause.
   - **Two-topic clauses:** On 13 synthetic two-topic clauses, shipped thresholds
     (`0.25 / 0.60`) ran both rules on only `1/13` to `3/13` clauses and silently
     ran one or neither on most of the rest. Validation-tuned thresholds
@@ -246,7 +251,7 @@ scores are optimistic compared to real contracts; report separately.
 
 48k vocabulary trimming + 8-bit weight quantisation caused **zero** Hindi or
 Hinglish degradation relative to the untrimmed checkpoints, but Hindi clause
-typing itself remains weak (`4–5/10`) because training had only 19 Hindi clauses.
+typing itself remains weak (`4–5/10`); training had only 19 Hindi clauses.
 
 ### 5.3 `external_type_test` (446 US contract clauses: ALEA 172, CUAD 135, LEDGAR 139; clause type only)
 
@@ -351,55 +356,73 @@ recipe:
 
 ---
 
-## 9. Follow-up: Fixing the Looped Transformer (ELR Eq. 4 + Trajectory Distillation)
+## 9. Follow-up: Making the Loops Do More Work (ELR Eq. 4 + Trajectory Distillation)
 
-Inspection of the first looped checkpoints (`small-loop-s0/s1`, `small-depth-s0/s1`)
-revealed four root causes behind their lack of depth scaling:
+**Result: the loops became active and moved the model closer to its teacher, but
+the looped model was worse than the plain five-layer model on labelled validation
+rows. This does not change the recommendation of `small-plain-s0-48k-int8`.**
 
-1. **Loop-collapsing loss:** Setting `--depth-weight 0.5` and full final-layer
-   `hidden_loss` on every loop from step 0 trained the shared block `R` to behave
-   as an identity map (`R(s_1) ≈ s_1`), leaving `mean_logit_diff(k=1→3)` at just
-   `0.046–0.113` (< 1% of the logit scale).
-2. **Missing per-layer loop conditioning (ELR Eq. 4):** `LoopStep` only modulated
-   the outer entry/exit of the block, and loop 1 was never conditioned on `k`, so
-   pass 1 could not specialize differently for `k=1` vs. `k=4`.
-3. **No intermediate teacher-layer alignment:** Every loop targeted only the
-   teacher's final layer instead of aligning loop `i` of `k` to the teacher's
-   intermediate depth `i/k`.
-4. **Saturated unique-layer budget (`3/6/1` = 10 layers):** 10 unique layers
-   already matched or beat the 22-layer teacher in 1 pass, leaving no headroom
-   for loops 2–3.
+The first looped checkpoints (`small-loop-s0/s1`, `small-depth-s0/s1`) gained
+nothing from extra loops. Four likely reasons, none tested on its own:
 
-We implemented ELR Eq. 4 per-layer AdaLN + loop-gated rank-32 adapters
-(`--per-layer`), intermediate teacher-layer trajectory alignment
-(`--trajectory-weight 1.0`, aligning `s_i` to teacher layers along `i/k`),
-`--depth-weight 0`, uniform depth sampling with one-loop override, and a compact
-5-layer layout (`1/3/1`: `[0]` + 3-layer recurrent block + `[21]`, 25.1M layer
-params + 1.0M loop adapters).
+1. **Loop-collapsing loss:** `--depth-weight 0.5` and a full final-layer
+   `hidden_loss` on every loop push the shared block to behave as an identity map.
+2. **No per-layer loop conditioning (ELR Eq. 4):** `LoopStep` only modulated the
+   entry and exit of the block, and loop 1 was never conditioned on `k`.
+3. **No intermediate teacher-layer alignment:** every loop targeted the teacher's
+   final layer instead of the layer at depth `i/k`.
+4. **Enough unique layers already (`3/6/1` = 10):** they matched the 22-layer
+   teacher in one pass, leaving little for loops 2–3 to add.
 
-### 9.1 Controlled 5-layer validation comparison (held-out transfer = 1,036 questions; test split NOT re-read)
+The follow-up adds per-layer AdaLN with loop-gated rank-32 adapters
+(`--per-layer`), teacher-layer trajectory alignment (`--trajectory-weight 1.0`),
+`--depth-weight 0`, `--hidden-weight 0.5`, and a five-layer layout (`1/3/1`:
+25.1M layer parameters + 1.0M loop adapters).
 
-| Model | Unique Layers | Effective Depth | Val loss | Val type (of 225) | Held-out `mean_kl` (↓ better) | Held-out Type / Dec Agreement |
-| --- | ---: | ---: | ---: | ---: | ---: | --- |
-| `tiny5-plain-s0` (5L baseline) | 5 | 5L | 0.5998 | 208/225 | `0.6780` | `82.2%` / `71.0%` |
-| `tiny5-elr-s0` (`k=1`) | 5 | 5L | 0.7483 | 201/225 | **`0.6185`** | `84.2%` / `75.3%` |
-| `tiny5-elr-s0` (`k=2`) | 5 | 8L | 0.7460 | 203/225 | **`0.5975`** | **`85.3%`** / **`76.8%`** |
-| **`tiny5-elr-s0` (`k=3`)** | **5** | **11L** | **0.7250** | 200/225 | **`0.5762`** | **`84.9%` / `76.1%`** |
-| `tiny5-elr-s0` (`k=4`) | 5 | 14L | 0.7492 | 203/225 | `0.5907` | `84.6%` / `76.1%` |
-| `tiny5-depth-s0` (`k=1→2→3→4`) | 5 | 5L→14L | 0.774→0.750 | 205/225 | `0.794→0.744` | `86.9%–87.3%` / `70.7%–71.4%` |
-| *Ref: `small-plain-s0` (10L)* | *10* | *10L* | *0.6554* | *209/225* | *`0.5884`* | *`87.6%` / `74.5%`* |
+It also changed how loop counts are drawn in training (`2..K` beside the one-loop
+rows, before `1..K`), so rerunning the `small-loop` commands on this version will
+not reproduce Section 4.2 exactly.
 
-- **Loop activity:** `max_logit_diff(k=1→3)` rose **20.6×** (`0.37 → 7.69`) and
-  `mean_logit_diff` rose **5.5×** (`0.11 → 0.62`).
-- **Beats both plain baselines on held-out teacher KL:** `tiny5-elr-s0` had no
-  one-loop tax (`0.6185` vs `tiny5-plain-s0` `0.6780`), improved monotonically
-  from `k=1 → k=2 → k=3`, and at `k=3` (`0.5762`, 11 effective layers from 5
-  unique layers) beat even the 10-unique-layer `small-plain-s0` (`0.5884`) with
-  half the encoder layer weights.
-- **DoRy depth distillation (`tiny5-depth-s0`):** Produced a clean monotonic
-  staircase across all 4 loops (`val_loss` `0.7742 → 0.7587 → 0.7529 → 0.7497`,
-  `teacher_kl` gap `+0.0499`, `clause_type` up to `205/225`), though extra epochs
-  raised overall KL relative to `tiny5-elr-s0`.
+### 9.1 Five-layer validation comparison (one seed each; test splits NOT re-read)
+
+Validation loss and the counts use labelled rows. `mean_kl` and agreement measure
+only how closely a model copies the teacher on 1,036 held-out transfer questions,
+and the teacher itself makes mistakes.
+
+| Model | Unique Layers | Effective Depth | Val loss (↓) | Val type (of 225) | Val decision (of 20) | Val review (of 20) | Teacher `mean_kl` (↓) | Teacher type / decision agreement |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **`tiny5-plain-s0`** | 5 | 5L | **0.5998** | **208** | **14** | **18** | 0.6780 | 82.2% / 71.0% |
+| `tiny5-elr-s0` (`k=1`) | 5 | 5L | 0.7483 | 201 | 13 | 15 | 0.6185 | 84.2% / 75.3% |
+| `tiny5-elr-s0` (`k=2`) | 5 | 8L | 0.7460 | 203 | 12 | 15 | 0.5975 | 85.3% / 76.8% |
+| `tiny5-elr-s0` (`k=3`) | 5 | 11L | 0.7250 | 200 | 12 | 15 | 0.5762 | 84.9% / 76.1% |
+| `tiny5-elr-s0` (`k=4`) | 5 | 14L | 0.7492 | 203 | 13 | 15 | 0.5907 | 84.6% / 76.1% |
+| `tiny5-elr-graft-s0` (`k=1` / `k=4`) | 5 | 5L / 14L | 0.7095 / 0.7116 | 208 / 207 | 13 / 11 | 15 / 15 | 0.8421 / 0.8476 | 84.6% / 69.9% and 83.4% / 72.2% |
+| `tiny5-depth-s0` (`k=1` / `k=4`) | 5 | 5L / 14L | 0.7742 / 0.7497 | 205 / 204 | 13 / 13 | 15 / 16 | 0.7941 / 0.7442 | 86.9% / 70.7% and 86.9% / 71.4% |
+| *Ref: `small-plain-s0`* | *10* | *10L* | *0.6554* | *209* | *13* | *16* | *0.5884* | *87.6% / 74.5%* |
+| *Ref: `small-plain-s1`* | *10* | *10L* | *0.6770* | *214* | *16* | *18* | *0.5565* | *84.2% / 75.3%* |
+
+- **What improved:** within `tiny5-elr-s0`, three loops beat one on both
+  validation loss (`0.7483 → 0.7250`) and teacher KL (`0.6185 → 0.5762`). A fourth
+  loop made both worse. The number of correct answers barely
+  moved (clause type `200–203`, decision `12–13`).
+- **What did not:** at every loop count, `tiny5-elr-s0` had a worse validation
+  loss and fewer correct clause types, decisions and reviews than
+  `tiny5-plain-s0`. Its teacher KL at `k=3` is lower than `small-plain-s0` but not
+  `small-plain-s1`, so it is within the seed spread of the plain 10-layer model.
+- **Not a clean test of looping:** `tiny5-plain-s0` was trained without
+  trajectory alignment and with a different `--hidden-weight`. The better teacher
+  KL at one loop (`0.6185` against `0.6780`) therefore cannot come from extra
+  loops. A plain five-layer run with the same loss, and more seeds, are missing.
+- **Adding loops to the trained plain model (`tiny5-elr-graft-s0`):** made
+  validation loss worse than its starting point (`0.5998 → 0.7051` at best).
+- **DoRy depth distillation (`tiny5-depth-s0`):** deeper loops scored better than
+  shallower ones (`0.7742 → 0.7497`), but mostly because the shallow loops got
+  worse. Every loop count ended with a higher validation loss than before the
+  distillation (`k=4`: `0.7492 → 0.7497`). The run is recorded as
+  `improved_on_validation: false`, as on both 10-layer seeds.
+- **Worth another look:** `tiny5-plain-s0` had a lower validation loss than either
+  plain 10-layer seed with half the layers. It is one seed, and it was not
+  exported, benchmarked or scored on the test splits.
 
 ### 9.2 Compact ONNX export, parity & 40-clause benchmark (`tiny5-elr-s0-48k-k3-int8`)
 
@@ -413,5 +436,8 @@ params + 1.0M loop adapters).
 | Rust `MODEL_DIR` vs Python (`val.jsonl`, 63 checks) | **0 mismatches**, max probability diff **`0.0`** |
 | 40-clause CPU benchmark (8 cores, 3 runs) | `115.23 s` → **`17.66 s`** (`6.5×` faster; `8.9×` vs `base` before; `72` calls, `136` rows) |
 
-*To keep the single `--final` test-split read in Section 5 pristine, `tiny5-elr-s0`
-was not evaluated on `test.jsonl`.*
+It is 26 MiB smaller than `small-plain-s0-48k-int8`, but slower (`17.66 s` against
+`14.39 s`) because it runs 11 layers per call instead of 10 and made more calls.
+
+*The test splits were read once, before these runs, so no five-layer model has a
+test score.*

@@ -32,6 +32,13 @@ python -m cgtrain.train --arm core_cuad_alea --name std-core_cuad_alea-s2 --seed
 python -m cgtrain.looped --teacher std-core_cuad_alea-s2 --arm core_cuad_alea \
   --loops 1 --name small-plain-s0 --seed 0
 
+# Optional: the five-layer experiments in REPORT.md section 9 (not recommended for use)
+python -m cgtrain.looped --teacher std-core_cuad_alea-s2 --arm core_cuad_alea \
+  --layout 1/3/1 --loops 1 --epochs 4 --depth-weight 0 --name tiny5-plain-s0 --seed 0
+python -m cgtrain.looped --teacher std-core_cuad_alea-s2 --arm core_cuad_alea \
+  --layout 1/3/1 --loops 4 --epochs 4 --depth-weight 0 --hidden-weight 0.5 --loop-start 0.5 \
+  --per-layer --trajectory-weight 1.0 --name tiny5-elr-s0 --seed 0
+
 # 4. Trim vocabulary to 48k, export with --verify, and int8-quantise (float activations)
 python -m cgtrain.shrink vocab small-plain-s0 build/shrink/small-plain-s0-48k
 python -m cgtrain.export build/shrink/small-plain-s0-48k
