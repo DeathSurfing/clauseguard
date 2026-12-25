@@ -1,5 +1,6 @@
 import {
   CircleCheck,
+  CircleDashed,
   Loader2,
   OctagonX,
   Pencil,
@@ -7,11 +8,17 @@ import {
   ShieldCheck,
   TriangleAlert,
   CircleX,
+  Tag,
   type LucideIcon,
 } from "lucide-react";
 
-import { cn } from "@/lib/utils";
-import type { Decision, DocumentStatus, Risk } from "@/lib/types";
+import { cn, percent } from "@/lib/utils";
+import type {
+  ClauseTyping,
+  Decision,
+  DocumentStatus,
+  Risk,
+} from "@/lib/types";
 
 import { Badge, type BadgeProps } from "./ui/badge";
 
@@ -76,6 +83,93 @@ export function DecisionBadge({ decision }: { decision: Decision }) {
       <Icon aria-hidden className="size-3.5" />
       {meta.label}
     </Badge>
+  );
+}
+
+/** What the clause is about, and whether any rule was run on it. */
+export function ClauseTypeBadges({ typing }: { typing: ClauseTyping }) {
+  if (typing.status === "not_covered") {
+    return (
+      <Badge tone="outline">
+        <CircleDashed aria-hidden className="size-3.5" />
+        Not covered by the playbook · {percent(typing.confidence)}
+        <ModelScoreNote />
+      </Badge>
+    );
+  }
+  return (
+    <>
+      {typing.status === "uncertain" ? (
+        <Badge tone="warning">
+          <TriangleAlert aria-hidden className="size-3.5" />
+          Clause type uncertain
+        </Badge>
+      ) : null}
+      {typing.status === "uncertain" && typing.matched.length === 0 && typing.id ? (
+        <Badge tone="neutral">
+          <Tag aria-hidden className="size-3.5" />
+          Best guess: {typing.title} · {percent(typing.confidence)}
+          <ModelScoreNote />
+        </Badge>
+      ) : null}
+      {typing.matched.map((match) => (
+        <Badge key={match.id} tone="neutral">
+          <Tag aria-hidden className="size-3.5" />
+          {match.title} · {percent(match.probability)}
+          <ModelScoreNote />
+        </Badge>
+      ))}
+    </>
+  );
+}
+
+function ModelScoreNote() {
+  return <span className="sr-only"> confidence, a model score, not accuracy</span>;
+}
+
+/** Explains why a clause needs attention beyond its findings, if it does. */
+export function ClauseTypeNotice({
+  typing,
+  className,
+}: {
+  typing: ClauseTyping;
+  className?: string;
+}) {
+  if (typing.status === "covered") return null;
+  if (typing.status === "not_covered") {
+    return (
+      <p
+        className={cn(
+          "flex items-start gap-2 rounded-md border border-line bg-panel-muted px-3 py-2 text-xs leading-relaxed text-ink-soft",
+          className,
+        )}
+      >
+        <CircleDashed aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+        <span>
+          <strong className="font-medium">Not covered by the playbook.</strong>{" "}
+          No rule was run on this clause, so it has been neither checked nor
+          accepted. It stays exactly as written in the export.
+        </span>
+      </p>
+    );
+  }
+  return (
+    <p
+      className={cn(
+        "flex items-start gap-2 rounded-md border border-risk-medium/30 bg-risk-medium-soft px-3 py-2 text-xs leading-relaxed text-risk-medium",
+        className,
+      )}
+    >
+      <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+      <span>
+        <strong className="font-medium">
+          Clause type uncertain – lawyer review needed.
+        </strong>{" "}
+        {typing.matched.length > 0
+          ? "Only the rules for the likely types were run, so another rule may apply."
+          : "No rule was run on this clause."}
+      </span>
+    </p>
   );
 }
 

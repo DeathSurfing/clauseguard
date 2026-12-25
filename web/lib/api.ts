@@ -9,11 +9,10 @@ import type {
 import { ApiError } from "./errors";
 import { request } from "./http";
 import {
-  completeLocal,
+  analyzeLocal,
   LOCAL_INFERENCE_ENABLED,
-  prepareLocal,
-  runLocalBatch,
   supportsLocalInference,
+  type LocalProgress,
 } from "./local-inference";
 import {
   cachePlaybook,
@@ -62,13 +61,53 @@ export async function listDocuments(): Promise<Document[]> {
 /** How often the browser checks a running analysis. */
 const POLL_INTERVAL_MS = 800;
 
-/** Progress reported while a live analysis runs. */
-export type AnalysisPhase = "download" | "inference";
+/**
+ * The largest contract worth retrying on the server after the browser failed.
+ * A clause costs the server about four model rows (its type plus one rule), so
+ * this is a budget of 512 rows.
+ */
+const MAX_FALLBACK_CLAUSES = 128;
 
-export type AnalysisProgress = ApiAnalyzeJobProgress & {
-  phase?: AnalysisPhase;
-  downloadPercent?: number;
+/** Refusals that mean "this document belongs on the server path". */
+const SERVER_ONLY_CODES = new Set([
+  "local_clause_too_long",
+  "local_batch_too_large",
+]);
+
+/** Progress reported while a live analysis runs. */
+export type AnalysisProgress = Omit<ApiAnalyzeJobProgress, "phase"> & {
+  /** `download` and `loading` happen on the device only. */
+  phase: "download" | "loading" | ApiAnalyzeJobProgress["phase"];
+  onDevice: boolean;
 };
+
+/** The device reports model rows, so it cannot name the current rule. */
+function fromLocalProgress(progress: LocalProgress): AnalysisProgress {
+  const base = {
+    onDevice: true,
+    phase: progress.phase,
+    clause: 0,
+    clauses: progress.clauses,
+    rule: 0,
+    rules: 0,
+    done: 0,
+    total: 100,
+  };
+  switch (progress.phase) {
+    case "download":
+      return { ...base, done: progress.percent };
+    case "loading":
+      return base;
+    default:
+      return {
+        ...base,
+        // The type stage asks one question per clause, so a row is a clause.
+        clause: progress.phase === "classify" ? progress.done : 0,
+        done: progress.done,
+        total: progress.total,
+      };
+  }
+}
 
 export interface UploadOptions {
   /** Called after every poll with the latest clause and rule checkpoint. */
@@ -96,6 +135,9 @@ function localFailureReason(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.code === "webgpu_unavailable") {
       return "WebGPU is not available in this browser";
+    }
+    if (error.code === "local_clause_too_long") {
+      return "this document has a clause that is too long for on-device analysis";
     }
     if (error.code === "local_batch_too_large") {
       return "this document is too large for on-device analysis";
@@ -148,7 +190,7 @@ async function pollAnalysis(
       cache: "no-store",
       signal: options.signal,
     });
-    options.onProgress?.(view.progress);
+    options.onProgress?.({ ...view.progress, onDevice: false });
     if (view.status === "succeeded") return view;
     if (view.status === "failed") {
       throw new ApiError(
@@ -171,7 +213,11 @@ async function persistAnalysis(
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
   const mapped = mapAnalyze(raw, id, id);
-  const steps = mapped.clauseCount * playbook.rules.length;
+  // One model check for each clause's type, then one for each rule that ran.
+  const steps = mapped.groups.reduce(
+    (sum, group) => sum + (group.clauseType ? 1 : 0) + group.findings.length,
+    0,
+  );
   const record: LocalDocumentRecord = {
     id,
     filename: file.name,
@@ -207,9 +253,9 @@ async function persistAnalysis(
 /**
  * Analyze a DOCX or PDF and keep the result in this browser.
  *
- * When WebGPU is available, the int4 model runs on the visitor's GPU. The
- * server only tokenizes the document and decodes the logits. If anything in
- * that path fails, the upload falls back to the server job API.
+ * When WebGPU is available, the model runs on the visitor's GPU. The server
+ * only tokenizes the document, picks the rules, and decodes the logits. If
+ * anything in that path fails, the upload falls back to the server job API.
  */
 export async function uploadDocument(
   file: File,
@@ -221,81 +267,17 @@ export async function uploadDocument(
   const playbook = await loadPlaybook(options.signal);
   if (options.signal?.aborted) throw cancelledError();
 
-  let preparedRows: number | null = null;
+  let localClauses = 0;
   if (LOCAL_INFERENCE_ENABLED && supportsLocalInference()) {
     try {
-      const prepared = await prepareLocal(file, options.signal);
-      preparedRows = prepared.batch.count;
-      const clauses = prepared.document.clauses;
-      options.onProgress?.({
-        phase: "download",
-        downloadPercent: 0,
-        clause: 0,
-        clauses,
-        rule: 0,
-        rules: 1,
-        done: 0,
-        total: 100,
-      });
-      const output = await runLocalBatch(prepared.batch, {
+      const raw = await analyzeLocal(file, {
         signal: options.signal,
-        onProgress: (progress) => {
-          if (progress.type === "download") {
-            const percent =
-              progress.total > 0
-                ? Math.min(
-                    100,
-                    Math.round((progress.loaded / progress.total) * 100),
-                  )
-                : 0;
-            options.onProgress?.({
-              phase: "download",
-              downloadPercent: percent,
-              clause: 0,
-              clauses,
-              rule: 0,
-              rules: 1,
-              done: percent,
-              total: 100,
-            });
-          } else if (progress.type === "progress") {
-            const rowsPerClause =
-              clauses > 0 ? prepared.batch.count / clauses : 0;
-            const clause =
-              rowsPerClause > 0
-                ? Math.min(
-                    clauses,
-                    Math.max(1, Math.ceil(progress.done / rowsPerClause)),
-                  )
-                : 1;
-            options.onProgress?.({
-              phase: "inference",
-              clause,
-              clauses,
-              rule: 1,
-              rules: 1,
-              done: progress.done,
-              total: progress.total,
-            });
-          } else {
-            options.onProgress?.({
-              phase: "inference",
-              clause: 1,
-              clauses,
-              rule: 1,
-              rules: 1,
-              done: 0,
-              total: 100,
-            });
-          }
+        onPrepared: (clauses) => {
+          localClauses = clauses;
         },
+        onProgress: (progress) =>
+          options.onProgress?.(fromLocalProgress(progress)),
       });
-      const raw = await completeLocal(
-        prepared.batch_id,
-        output.logits,
-        output.act_logits,
-        options.signal,
-      );
       return await persistAnalysis(file, raw, playbook);
     } catch (error) {
       if (
@@ -305,14 +287,19 @@ export async function uploadDocument(
       ) {
         throw cancelledError();
       }
-      if (preparedRows !== null && preparedRows > 512) {
+      // A document the server refused for its size was never run here, so the
+      // server path is its normal route and not a fallback after a failure.
+      if (
+        localClauses > MAX_FALLBACK_CLAUSES &&
+        !(error instanceof ApiError && SERVER_ONLY_CODES.has(error.code))
+      ) {
         throw new ApiError(
           "local_failed_large",
           "On-device analysis failed in this browser. This contract is too large for the server fallback. Open it in Chrome or Edge.",
         );
       }
       options.onFallback?.(localFailureReason(error));
-      // Small documents can still use the server path below.
+      // Other documents can still use the server path below.
     }
   }
 

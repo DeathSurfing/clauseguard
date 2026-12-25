@@ -4,7 +4,9 @@ import { ChevronDown, CircleCheck, Keyboard, TriangleAlert } from "lucide-react"
 
 import {
   appliedRedline,
+  hasUncertainType,
   hasUnresolvedConflict,
+  isNotCovered,
   REVIEW_FILTERS,
   type ReviewFilter,
 } from "@/lib/review";
@@ -28,7 +30,15 @@ function clauseStatus(group: ClauseGroup) {
   const escalated = group.findings.some(
     (finding) => finding.decision === "escalate",
   );
-  return { conflict, accepted, open, escalated, count: group.findings.length };
+  return {
+    conflict,
+    accepted,
+    open,
+    escalated,
+    uncertain: hasUncertainType(group),
+    notCovered: isNotCovered(group),
+    count: group.findings.length,
+  };
 }
 
 function Kbd({ children }: { children: string }) {
@@ -143,8 +153,15 @@ export function ClauseOutline({
                           <span className="text-muted">
                             {status.open} open
                           </span>
-                        ) : status.count > 0 ? (
+                        ) : status.notCovered ? (
+                          <span className="text-muted">Not covered</span>
+                        ) : status.count > 0 && !status.uncertain ? (
                           <span className="text-muted">Reviewed</span>
+                        ) : null}
+                        {status.uncertain ? (
+                          <span className="font-medium text-risk-medium">
+                            Type uncertain
+                          </span>
                         ) : null}
                         {status.escalated ? (
                           <span className="text-risk-medium">Escalated</span>

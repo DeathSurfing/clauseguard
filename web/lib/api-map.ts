@@ -1,6 +1,7 @@
 import type {
   ApiAnalyzeResponse,
   ApiClause,
+  ApiClauseTyping,
   ApiDocumentSummary,
   ApiFinding,
   ApiJob,
@@ -10,6 +11,7 @@ import type {
   AuditJob,
   Clause,
   ClauseGroup,
+  ClauseTyping,
   Document,
   DocumentKind,
   DocumentStatus,
@@ -96,6 +98,16 @@ export function mapClause(
   };
 }
 
+function mapClauseType(raw: ApiClauseTyping): ClauseTyping {
+  return {
+    status: raw.status,
+    id: raw.id,
+    title: raw.title,
+    confidence: raw.confidence,
+    matched: raw.matched,
+  };
+}
+
 export function mapFinding(raw: ApiFinding, jobId: string): Finding {
   return {
     id: raw.id,
@@ -120,6 +132,9 @@ export function mapFinding(raw: ApiFinding, jobId: string): Finding {
 }
 
 export function mapPlaybook(raw: ApiPlaybook): Playbook {
+  const typeTitles = new Map(
+    raw.clause_types.options.map((option) => [option.id, option.title]),
+  );
   return {
     version: String(raw.version),
     jurisdiction: raw.jurisdiction,
@@ -130,6 +145,7 @@ export function mapPlaybook(raw: ApiPlaybook): Playbook {
       id: rule.id,
       title: rule.title,
       issue: rule.issue,
+      clauseType: typeTitles.get(rule.clause_type) ?? rule.clause_type,
       basis: rule.basis,
       severity: rule.severity,
       risk: rule.risk,
@@ -161,6 +177,7 @@ export function mapAnalyze(
   return {
     groups: raw.clauses.map((entry) => ({
       clause: mapClause(entry.clause, documentId, raw.document.language),
+      clauseType: entry.clause_type ? mapClauseType(entry.clause_type) : null,
       findings: entry.findings.map((finding) => mapFinding(finding, jobId)),
     })),
     clauseCount: raw.document.clauses,

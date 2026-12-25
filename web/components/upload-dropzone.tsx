@@ -50,18 +50,16 @@ function analysisStatus(progress: AnalysisProgress | null): string {
   if (progress?.phase === "download") {
     return "Downloading the on-device model";
   }
-  if (progress?.phase === "inference") {
-    if (progress.clauses > 0) {
-      return `Analyzing clause ${progress.clause} of ${progress.clauses}`;
-    }
-    return "Starting the on-device model";
-  }
+  if (progress?.phase === "loading") return "Starting the on-device model";
   if (!progress || progress.clauses === 0) return "Preparing the contract";
-  return `Analyzing clause ${progress.clause} of ${progress.clauses}, rule ${progress.rule} of ${progress.rules}`;
+  if (progress.phase === "classify") {
+    return `Finding the type of clause ${progress.clause} of ${progress.clauses}`;
+  }
+  if (progress.clause === 0) return "Checking the rules that apply";
+  return `Checking clause ${progress.clause} of ${progress.clauses}, rule ${progress.rule} of ${progress.rules}`;
 }
 
 function analysisPercent(progress: AnalysisProgress | null): number {
-  if (progress?.phase === "download") return progress.downloadPercent ?? 0;
   if (!progress || progress.total === 0) return 0;
   return Math.min(100, Math.round((progress.done / progress.total) * 100));
 }
@@ -253,8 +251,8 @@ export function UploadDropzone() {
                 Start a new review
               </h2>
               <p className="mt-1 text-sm leading-5 text-muted">
-                Drop a contract here, or choose a file. Clauses are extracted,
-                then checked against the playbook.
+                Drop a contract here, or choose a file. Each clause is matched
+                to a type, then checked against the rules for that type.
               </p>
               <p className="mt-1.5 text-xs text-muted">
                 DOCX or PDF, up to 25 MB. Text-based PDFs only.
@@ -365,7 +363,9 @@ export function UploadDropzone() {
           <p className="mt-2 text-xs leading-relaxed text-muted">
             {progress?.phase === "download"
               ? "One-time download. The model stays cached in this browser for next time."
-              : "Analysis runs on this device. You can cancel and nothing is saved."}
+              : progress?.onDevice
+                ? "Analysis runs on this device. You can cancel and nothing is saved."
+                : "You can cancel and nothing is saved."}
           </p>
         </div>
       ) : null}

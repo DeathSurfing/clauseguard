@@ -5,10 +5,12 @@ import { ArrowRight, CircleCheck, Info, TriangleAlert } from "lucide-react";
 import {
   appliedRedline,
   effectiveReplacement,
+  hasUncertainType,
   hasUnresolvedConflict,
 } from "@/lib/review";
 import type { ClauseGroup } from "@/lib/types";
 
+import { ClauseTypeBadges, ClauseTypeNotice } from "../status-badges";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Card, CardBody, CardHeader } from "../ui/card";
@@ -37,6 +39,11 @@ export function ClauseCard({ group, onOpenFindings }: ClauseCardProps) {
           <h2 className="mt-0.5 text-xl font-semibold tracking-[-0.01em]">
             {group.clause.title ?? `Clause ${group.clause.ordinal}`}
           </h2>
+          {group.clauseType ? (
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              <ClauseTypeBadges typing={group.clauseType} />
+            </div>
+          ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           {conflict ? (
@@ -52,7 +59,10 @@ export function ClauseCard({ group, onOpenFindings }: ClauseCardProps) {
           ) : null}
           {open > 0 ? (
             <Badge tone="neutral">{open} open</Badge>
-          ) : !conflict && !applied && group.findings.length > 0 ? (
+          ) : !conflict &&
+            !applied &&
+            !hasUncertainType(group) &&
+            group.findings.length > 0 ? (
             <Badge tone="neutral">Reviewed</Badge>
           ) : null}
           {page !== undefined ? (
@@ -66,7 +76,9 @@ export function ClauseCard({ group, onOpenFindings }: ClauseCardProps) {
           {group.clause.text}
         </p>
 
-        {group.findings.length === 0 ? (
+        {group.clauseType ? (
+          <ClauseTypeNotice typing={group.clauseType} />
+        ) : group.findings.length === 0 ? (
           <p className="flex items-center gap-1.5 rounded-md border border-line bg-panel-muted px-3 py-2 text-xs text-muted">
             <Info aria-hidden className="size-3.5" />
             No playbook findings for this clause.

@@ -237,7 +237,15 @@ export async function getLocalDocument(
     (store) => store.get(id),
     "read the document",
   );
-  return record ?? null;
+  if (!record) return null;
+  // Documents analyzed before clause types were added have no `clauseType`.
+  return {
+    ...record,
+    groups: record.groups.map((group) => ({
+      ...group,
+      clauseType: group.clauseType ?? null,
+    })),
+  };
 }
 
 export async function saveLocalDocument(

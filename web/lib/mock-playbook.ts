@@ -4,7 +4,7 @@ import type { Playbook, Rule } from "./types";
  * Mock of the versioned playbook served by `GET /v1/rules`.
  *
  * Rule ids, titles, requirements, risk maps and citations follow
- * `playbooks/indic_legal.yaml` (playbook v1). The mock carries English fallback
+ * `playbooks/indic_legal.yaml` (playbook v2). The mock carries English fallback
  * wording only; the real playbook also ships Hindi and Hinglish fallbacks.
  */
 
@@ -13,6 +13,7 @@ const RULES: Rule[] = [
     id: "liability_cap",
     title: "Liability cap",
     issue: "liability",
+    clauseType: "Liability",
     basis: "playbook_position",
     severity: "high",
     risk: { accept: "low", redline: "medium", escalate: "critical" },
@@ -35,6 +36,7 @@ const RULES: Rule[] = [
     id: "indemnity",
     title: "Indemnity",
     issue: "indemnity",
+    clauseType: "Indemnity",
     basis: "playbook_position",
     severity: "high",
     risk: { accept: "low", redline: "medium", escalate: "critical" },
@@ -57,6 +59,7 @@ const RULES: Rule[] = [
     id: "termination",
     title: "Termination",
     issue: "termination",
+    clauseType: "Termination",
     basis: "playbook_position",
     severity: "medium",
     risk: { accept: "low", redline: "medium", escalate: "high" },
@@ -79,6 +82,7 @@ const RULES: Rule[] = [
     id: "payment",
     title: "Payment terms",
     issue: "payment",
+    clauseType: "Payment",
     basis: "playbook_position",
     severity: "medium",
     risk: { accept: "low", redline: "medium", escalate: "high" },
@@ -106,6 +110,7 @@ const RULES: Rule[] = [
     id: "data_protection",
     title: "Data protection",
     issue: "data",
+    clauseType: "Data protection",
     basis: "statute_grounded",
     severity: "critical",
     risk: { accept: "low", redline: "high", escalate: "critical" },
@@ -128,6 +133,7 @@ const RULES: Rule[] = [
     id: "ip_ownership",
     title: "Intellectual property ownership",
     issue: "ip",
+    clauseType: "Intellectual property",
     basis: "statute_grounded",
     severity: "high",
     risk: { accept: "low", redline: "high", escalate: "critical" },
@@ -150,6 +156,7 @@ const RULES: Rule[] = [
     id: "dispute_resolution",
     title: "Dispute resolution",
     issue: "dispute",
+    clauseType: "Dispute resolution",
     basis: "statute_grounded",
     severity: "high",
     risk: { accept: "low", redline: "medium", escalate: "high" },
@@ -172,6 +179,7 @@ const RULES: Rule[] = [
     id: "employment_noncompete",
     title: "Post-employment non-compete",
     issue: "employment",
+    clauseType: "Work restraint",
     basis: "statute_grounded",
     severity: "critical",
     risk: { accept: "low", redline: "high", escalate: "critical" },
@@ -193,7 +201,7 @@ const RULES: Rule[] = [
 ];
 
 export const MOCK_PLAYBOOK: Playbook = {
-  version: "1",
+  version: "2",
   jurisdiction: "India",
   primaryLanguage: "hi",
   supportedLanguages: ["hi", "en", "hi-en"],

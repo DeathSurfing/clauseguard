@@ -77,9 +77,9 @@ export function RulesBrowser() {
           Playbook
         </h1>
         <p className="mt-2 max-w-[65ch] text-[15px] leading-6 text-muted">
-          Every audit runs these versioned positions. A redline replaces a whole
-          clause with the fallback; an escalation stays untouched and goes to a
-          lawyer.
+          Each clause is matched to a type, and only the rules for that type run
+          on it. A redline replaces a whole clause with the fallback; an
+          escalation stays untouched and goes to a lawyer.
         </p>
         <p
           aria-live="polite"
@@ -137,6 +137,14 @@ export function RulesBrowser() {
                   </span>
                   <span>{rule.issue}</span>
                 </p>
+                {rule.clauseType ? (
+                  <p className="mt-1 text-xs leading-4 text-muted">
+                    Runs on clause type:{" "}
+                    <span className="font-medium text-ink-soft">
+                      {rule.clauseType}
+                    </span>
+                  </p>
+                ) : null}
               </div>
               <RiskBadge risk={rule.severity} />
             </div>
