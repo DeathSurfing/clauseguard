@@ -4,13 +4,29 @@ An open-source model runner for an Indic-first contract redliner. It serves a
 fine-tuned Laya typed-decision checkpoint over HTTP, applies a versioned legal
 playbook, and returns per-clause findings with redline text.
 
-Status: runner implementation. The model checkpoint and training data live
-outside this repository. The runner does not train, download weights, or
-generate free-form contract text.
+Status: runner implementation, plus the scripts that build training data and
+evaluate a checkpoint in [`training/`](training/README.md). Weights and dataset
+text stay outside this repository. The runner does not train, download weights,
+or generate free-form contract text.
 
 ## What it does
 
-For each clause in a contract, ClauseGuard asks the model three typed questions:
+ClauseGuard reads a contract in two steps.
+
+**1. Find the clause type.** The model picks one of nine topics for each clause:
+the eight the playbook covers, or `other`. The result is one of three states:
+
+| State | When | What happens |
+| --- | --- | --- |
+| `covered` | The likely topics add up to enough confidence and at least one has a rule | The rules for those topics run |
+| `not_covered` | The model is confident the clause is about something else | No rule runs. The clause is reported as not covered by the playbook, not as accepted |
+| `uncertain` | The likely topics do not add up to enough confidence | The clause is flagged for a lawyer. Any rule that looked plausible still runs, but the flag stays whatever it answers |
+
+A clause can cover two topics, so every topic at or above `run_threshold` has
+its rule run. Both thresholds are in the playbook.
+
+**2. Run the rules for that type.** For each rule, the model answers three typed
+questions:
 
 | Question | Type | Output |
 | --- | --- | --- |
@@ -25,6 +41,9 @@ lawyer. The model classifies; it does not author replacement text.
 
 The response also includes confidence, review probability, citations, summary
 counts, and the highest risk level. It is a review aid, not legal advice.
+
+The clause-type step can be wrong. A clause typed as `other` by mistake gets no
+rule, so `not_covered` means "nobody checked this", never "this is fine".
 
 ## Quick start
 
@@ -100,7 +119,8 @@ Send either `text` or `clauses`, not both.
 - `language`: `auto`, `hi`, `en`, or `hi-en`. `auto` detects Devanagari and
   mixed Devanagari/Latin text. Hinglish written only in Latin script must be
   sent as `hi-en`; it is indistinguishable from English by script alone.
-- `rules`: optional subset of playbook rule ids. Omit to run all rules.
+- `rules`: optional list of playbook rule ids. Named rules run on every clause
+  and skip the clause-type step. Omit it to let each clause's type choose.
 
 The response:
 
@@ -113,6 +133,17 @@ The response:
     {
       "index": 1,
       "text": "...",
+      "clause_type": {
+        "status": "covered",
+        "id": "liability",
+        "title": "Liability",
+        "confidence": 0.93,
+        "matched": [
+          { "id": "liability", "title": "Liability", "probability": 0.93 }
+        ],
+        "requires_review": false
+      },
+      "requires_review": false,
       "findings": [
         {
           "rule_id": "liability_cap",
@@ -155,21 +186,69 @@ The response:
     "redline": 1,
     "escalate": 0,
     "requires_review": 0,
+    "clauses_requiring_review": 0,
+    "uncertain": 0,
+    "not_covered": 0,
+    "model_calls": 2,
     "highest_risk": "medium"
   },
   "disclaimer": "..."
 }
 ```
 
-`requires_review` is true when the model chooses `escalate` or the review
-question is true. `redlines` contains only clauses the model marked `redline`;
-`escalations` contains only clauses that need a lawyer.
+On a finding, `requires_review` is true when the model chooses `escalate` or the
+review question is true. On a clause, it is true when any finding needs review
+or the clause type is uncertain. `redlines` contains only clauses the model
+marked `redline`. `escalations` contains only findings that need a lawyer, so
+read `clauses[].requires_review` to catch uncertain clauses as well.
+
+In `clause_type`, `id` and `confidence` are the most likely type and its
+probability, and `matched` lists the types whose rules ran. `clause_type` is
+`null` when the request named the rules. In `summary`, `requires_review` counts
+findings and `clauses_requiring_review` counts clauses. `model_calls` counts one
+call per clause for the type and one per rule that ran.
 
 ### Other endpoints
 
 - `GET /health`: process and model status. Returns `200` even when degraded.
 - `GET /ready`: `200` when the model is loaded, otherwise `503`.
-- `GET /v1/rules`: the parsed playbook, including citations and fallbacks.
+- `GET /v1/rules`: the parsed playbook, including clause types, citations and
+  fallbacks.
+- `POST /v1/analyze`: multipart DOCX or PDF in, the full review out. Each entry
+  in `clauses` has `clause`, `clause_type`, `requires_review` and `findings`.
+- `POST /v1/analyze/jobs`, then `GET` or `DELETE /v1/analyze/jobs/{job_id}`: the
+  same analysis as a job, to poll or cancel. This is what the web client uses.
+
+Job progress has a `phase`: `classify` while finding clause types, then `rules`.
+`done` counts model calls and never goes down. `total` is an estimate of two
+calls per clause until the types are known, and exact from the first rule on.
+Cancelling takes effect before the next model call in either phase.
+
+### On-device analysis
+
+The browser can run the model itself with WebGPU. The server still reads the
+document, builds the token batches and turns the logits into findings, so both
+paths apply the same playbook logic. There are two model stages:
+
+1. `POST /v1/analyze/local/prepare` with the document returns
+   `{batch_id, stage, document, batch}`. `stage` is `clause_type`, or `rules`
+   when the request named the rules.
+2. `POST /v1/analyze/local/route` with the clause-type `{batch_id, logits,
+   act_logits}` returns the same shape for the `rules` stage, with a new
+   `batch_id`. `batch` is `null` when no rule applies to any clause.
+3. `POST /v1/analyze/local/complete` with the rule logits, or empty arrays when
+   `batch` was `null`, returns the same body as `POST /v1/analyze`.
+
+Each batch is answered once and expires after 10 minutes.
+
+| Error | Status | Meaning |
+| --- | --- | --- |
+| `wrong_stage` | 409 | The logits went to the other endpoint. The batch is kept |
+| `not_found` | 404 | The batch was already answered or has expired |
+| `local_clause_too_long` | 413 | A clause is over 2,500 characters. The server reads those in windows and the browser cannot, so use the server path |
+| `local_batch_too_large` | 413 | One stage needs more than 2,400 model rows. Use the server path |
+
+`training/bench/parity.py` compares the two paths on a real checkpoint.
 
 ## Model layout
 
@@ -200,9 +279,11 @@ models/clauseguard-laya-indic/
 └── tokenizer/
 ```
 
-The checkpoint must be trained with the same question text the runner builds
-from `crates/api/src/playbook.rs`:
+The checkpoint must be trained with the same prompts and question text the runner
+builds from the playbook (`crates/api/src/playbook.rs`):
 
+- `clause_type`: choice with the nine topics and their one-line definitions,
+  asked with its own prompt that carries no rule text.
 - `decision`: choice with `accept`, `redline`, `escalate`.
 - `risk`: score with `low`, `medium`, `high`, `critical`.
 - `review`: yes/no.
@@ -229,6 +310,32 @@ The base checkpoint is not legal-tuned. On contract clauses it tends to accept
 or escalate rather than redline, and its risk scores are not a statement of
 Indian law. Use it to verify the pipeline, not for review decisions.
 
+On our synthetic and external clause benchmarks (see
+[`training/REPORT.md`](training/REPORT.md) for raw counts, 95% confidence
+intervals, confusion matrices, and calibration errors):
+
+- **Clause type:** `base` scored `3/10` (`30%`, macro F1 `0.38`) on the
+  `redline` test split and `182/446` (`41%`, macro F1 `0.40`) on US external
+  clauses; the chosen full-size checkpoint (`std-core_cuad_alea-s2`, 1,263 MiB)
+  reached `8/10` (`80%`, F1 `0.88`) and `407/446` (`91%`, F1 `0.92`), and the
+  distilled 10-layer 48k-vocab int8 checkpoint (`small-plain-s0-48k-int8`,
+  110 MiB) reached `9/10` (`90%`, F1 `0.94`, ECE `0.038`) and `420/446` (`94%`,
+  F1 `0.94`).
+- **Decisions:** `base` accepted `5/5` problem clauses on `test` and `15/15` on
+  held-out synthetic clauses. `std-core_cuad_alea-s2` cut that to `1/5` (`test`,
+  `1/3` false redlines) and `5/15` (`heldout_synthetic`, `3/35` false redlines);
+  `small-plain-s0-48k-int8` reached `1/5` (`0/3` false redlines) and `2/15`
+  (`5/35` false redlines).
+- **Speed on the 40-clause synthetic contract (8-core CPU, median of 3 runs):**
+  clause-type routing cut `base` from `157.11 s` (`320` calls, `960` rows) to
+  `27.25 s` (`85` calls, `175` rows, `5.8×` faster), `std-core_cuad_alea-s2`
+  from `157.01 s` to `18.73 s` (`67` calls, `121` rows, `8.4×` faster), and
+  `small-plain-s0-48k-int8` to `14.39 s` (`68` calls, `124` rows, `10.9×` faster
+  than `base` before routing).
+
+Those tests use synthetic clauses. They do not show that any checkpoint is ready
+for real contracts.
+
 When the Laya-format legal checkpoint is ready, export it to ONNX, point
 `MODEL_DIR` at the exported directory, set `MODEL_LABEL` to its display name,
 and restart. `MODEL_CHECKPOINT` selects the Laya family; a legal checkpoint
@@ -239,10 +346,11 @@ fine-tuned from the multilingual base keeps `multilingual`.
 `playbooks/indic_legal.yaml` is the runtime policy. It defines:
 
 - the jurisdiction and supported languages;
-- the exact prompt template used for every question;
+- the exact prompt templates: one for the rule questions, one for the clause type;
+- the clause types, their one-line definitions, and the two routing thresholds;
 - the output contract (decision labels, risk levels, review type);
-- eight rules with bilingual requirements, risk mappings, fallback clauses,
-  and citations.
+- eight rules, each with its clause type, bilingual requirement, risk mapping,
+  fallback clauses, and citations.
 
 The current rules cover liability caps, indemnity, termination, payment, data
 protection, IP ownership, dispute resolution, and employment non-competes. They
@@ -251,7 +359,14 @@ review by an Indian-qualified lawyer before use.
 
 Edit the YAML, not the Rust code, to change a rule. `GET /v1/rules` shows the
 parsed result. The loader rejects duplicate ids, missing language fallbacks,
-missing citations, and output contracts that do not match the model questions.
+missing citations, output contracts that do not match the model questions, and
+rules whose clause type is missing or unknown.
+
+The thresholds are under `clause_types`. `run_threshold` (0.25) is the
+probability at which a type's rule runs. `min_confidence` (0.6) is how much the
+types that pass it, `other` included, must add up to; below that the clause is
+`uncertain`. Tune them on validation data for each checkpoint. The prompts,
+question and definitions are different: changing one means retraining.
 
 ## Configuration
 
@@ -259,7 +374,7 @@ missing citations, and output contracts that do not match the model questions.
 | --- | --- | --- |
 | `BIND_ADDR` | `0.0.0.0:8080` | HTTP listen address |
 | `MODEL_DIR` | `/models/clauseguard-laya-indic` | ONNX checkpoint directory |
-| `MODEL_BACKEND` | `laya` | `laya` for the checkpoint, `fake` for deterministic tests |
+| `MODEL_BACKEND` | `laya` | `laya` for the checkpoint, `fake` for deterministic tests. The fake finds the clause type by keyword and answers `uncertain` for a clause containing "ambiguous" |
 | `MODEL_LABEL` | `laya-rl-agent` | Name reported by inference and shown in the client |
 | `MODEL_CHECKPOINT` | `multilingual` | Laya checkpoint family: `multilingual`, `english`, `typed-decisions` |
 | `PLAYBOOK_PATH` | `playbooks/indic_legal.yaml` | Playbook YAML |
@@ -325,7 +440,9 @@ crates/
 │   ├── src/
 │   │   ├── main.rs       startup, model loading, routes
 │   │   ├── api.rs        HTTP handlers and errors
-│   │   ├── audit.rs      clause x rule inference loop
+│   │   ├── audit.rs      clause type, then the rules that apply
+│   │   ├── clause_type.rs  turns type probabilities into rules and flags
+│   │   ├── local.rs      on-device analysis: token batches in, logits back
 │   │   ├── config.rs     environment configuration
 │   │   ├── playbook.rs   playbook schema, validation, questions, prompts
 │   │   ├── segment.rs    clause splitting
@@ -336,6 +453,9 @@ playbooks/
 └── indic_legal.yaml
 models/
 └── README.md     checkpoint layout; weights are ignored by git
+training/
+├── README.md     data build, training, evaluation
+└── bench/        40-clause benchmark and server/on-device comparison
 ```
 
 ## Contributing
