@@ -12,6 +12,11 @@
 *.bin
 *.pt
 
+# Built training data. It holds third-party contract text, so it never enters git.
+/training/build/
+__pycache__/
+.pytest_cache/
+
 # Environment
 .env
 .env.*
