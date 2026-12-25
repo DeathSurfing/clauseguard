@@ -11,7 +11,7 @@ import { Progress } from "../ui/progress";
 
 function rulesLabel(job: AuditJob | null): string {
   if (!job) return "playbook queued";
-  return job.rules.length > 0 ? `${job.rules.length} rules` : "playbook";
+  return job.rules.length > 0 ? `${job.rules.length} playbook rules` : "playbook";
 }
 
 export function AuditProgress({ payload }: { payload: ReviewPayload }) {
@@ -78,7 +78,7 @@ export function AuditProgress({ payload }: { payload: ReviewPayload }) {
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
               <p aria-live="polite">
                 {job
-                  ? `${job.doneSteps.toLocaleString()} of ${job.totalSteps.toLocaleString()} clause-rule checks`
+                  ? `${job.doneSteps.toLocaleString()} of ${job.totalSteps.toLocaleString()} model checks`
                   : "Waiting for the audit job to start…"}
               </p>
               <p>

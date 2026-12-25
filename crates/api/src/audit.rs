@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     api::ApiError,
+    clause_type::{self, ClauseTypeStatus, ClauseTyping},
     playbook::{Citation, Playbook, Rule},
     segment::split_clauses,
     state::AppState,
@@ -20,7 +21,8 @@ pub struct AuditRequest {
     /// Latin-script Hinglish cannot be separated from English reliably.
     #[serde(default)]
     pub language: Option<String>,
-    /// Optional subset of playbook rule ids. Omit to run every rule.
+    /// Optional subset of playbook rule ids. Named rules run on every clause
+    /// and skip the clause-type step. Omit to let each clause's type choose.
     #[serde(default)]
     pub rules: Option<Vec<String>>,
 }
@@ -41,6 +43,11 @@ pub struct AuditResponse {
 pub struct ClauseResult {
     pub index: usize,
     pub text: String,
+    /// `None` when the caller named the rules, because no type was asked for.
+    pub clause_type: Option<ClauseTyping>,
+    /// The type is uncertain, or a finding needs a lawyer. An uncertain clause
+    /// stays flagged even when every rule that ran said `accept`.
+    pub requires_review: bool,
     pub findings: Vec<Finding>,
 }
 
@@ -87,14 +94,35 @@ pub struct Summary {
     pub accept: usize,
     pub redline: usize,
     pub escalate: usize,
+    /// Findings that need a lawyer.
     pub requires_review: usize,
+    /// Clauses that need a lawyer, including those with an uncertain type.
+    pub clauses_requiring_review: usize,
+    /// Clauses whose type the model could not settle.
+    pub uncertain: usize,
+    /// Clauses about something the playbook has no rule for.
+    pub not_covered: usize,
+    /// Model calls the audit made, across both steps.
+    pub model_calls: usize,
     pub highest_risk: Option<String>,
 }
 
-/// One checkpoint in the clause-by-rule audit. `done` counts findings already
-/// scored across the whole document.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AuditPhase {
+    /// Identifying each clause's type.
+    #[default]
+    Classify,
+    /// Running the rules that apply.
+    Rules,
+}
+
+/// One checkpoint before a model call. `done` counts model calls finished
+/// across the whole document and never goes down. `total` is an estimate of one
+/// rule per clause while classifying, and exact once the rules start.
 #[derive(Debug, Clone, Copy)]
 pub struct AuditProgress {
+    pub phase: AuditPhase,
     pub clause: usize,
     pub clauses: usize,
     pub rule: usize,
@@ -117,15 +145,52 @@ pub fn run_with_observer(
 ) -> Result<AuditResponse, ApiError> {
     let clauses = prepare_clauses(state, &request)?;
     let language = resolve_language(state, &request, &clauses)?;
-    let rules = select_rules(&state.playbook, request.rules.as_deref())?;
-    let total = clauses.len() * rules.len();
-    let mut done = 0;
+    let named_rules = request
+        .rules
+        .as_deref()
+        .map(|ids| select_rules(&state.playbook, Some(ids)))
+        .transpose()?;
 
     let inference = state.inference.as_ref().ok_or_else(|| {
         ApiError::service_unavailable(
             "The Laya model is not loaded. Set MODEL_DIR to an exported ONNX checkpoint and restart.",
         )
     })?;
+
+    let mut done = 0;
+    let plan: Vec<(Option<ClauseTyping>, Vec<&Rule>)> = match named_rules {
+        Some(rules) => clauses.iter().map(|_| (None, rules.clone())).collect(),
+        None => {
+            let mut plan = Vec::with_capacity(clauses.len());
+            for (clause_index, clause) in clauses.iter().enumerate() {
+                checkpoint(
+                    observer,
+                    AuditProgress {
+                        phase: AuditPhase::Classify,
+                        clause: clause_index + 1,
+                        clauses: clauses.len(),
+                        rule: 0,
+                        rules: 0,
+                        done,
+                        total: estimated_total(clauses.len()),
+                    },
+                )?;
+                let prompt = state
+                    .playbook
+                    .render_type_prompt(clause, &language)
+                    .map_err(|error| ApiError::internal(error.to_string()))?;
+                let probabilities = inference
+                    .classify(&prompt, &state.type_questions, clause)
+                    .map_err(|error| ApiError::internal(error.to_string()))?;
+                let typing = clause_type::route(&state.playbook, &probabilities);
+                let rules = clause_type::rules_for(&state.playbook, &typing);
+                plan.push((Some(typing), rules));
+                done += 1;
+            }
+            plan
+        }
+    };
+    let total = done + plan.iter().map(|(_, rules)| rules.len()).sum::<usize>();
 
     let mut clause_results = Vec::with_capacity(clauses.len());
     let mut redlines = Vec::new();
@@ -135,25 +200,22 @@ pub fn run_with_observer(
         ..Summary::default()
     };
 
-    for (clause_index, clause) in clauses.iter().enumerate() {
+    for (clause_index, (clause, (typing, rules))) in clauses.iter().zip(plan).enumerate() {
         let mut findings = Vec::with_capacity(rules.len());
 
         for (rule_index, rule) in rules.iter().enumerate() {
-            let allowed = observer(AuditProgress {
-                clause: clause_index + 1,
-                clauses: clauses.len(),
-                rule: rule_index + 1,
-                rules: rules.len(),
-                done,
-                total,
-            });
-            if !allowed {
-                return Err(ApiError::coded(
-                    StatusCode::from_u16(499).expect("499 is a valid status code"),
-                    "cancelled",
-                    "analysis cancelled",
-                ));
-            }
+            checkpoint(
+                observer,
+                AuditProgress {
+                    phase: AuditPhase::Rules,
+                    clause: clause_index + 1,
+                    clauses: clauses.len(),
+                    rule: rule_index + 1,
+                    rules: rules.len(),
+                    done,
+                    total,
+                },
+            )?;
 
             let prompt = state
                 .playbook
@@ -229,12 +291,25 @@ pub fn run_with_observer(
             done += 1;
         }
 
+        match typing.as_ref().map(|typing| typing.status) {
+            Some(ClauseTypeStatus::Uncertain) => summary.uncertain += 1,
+            Some(ClauseTypeStatus::NotCovered) => summary.not_covered += 1,
+            Some(ClauseTypeStatus::Covered) | None => {}
+        }
+        let requires_review = typing.as_ref().is_some_and(|typing| typing.requires_review)
+            || findings.iter().any(|finding| finding.requires_review);
+        if requires_review {
+            summary.clauses_requiring_review += 1;
+        }
         clause_results.push(ClauseResult {
             index: clause_index + 1,
             text: clause.clone(),
+            clause_type: typing,
+            requires_review,
             findings,
         });
     }
+    summary.model_calls = done;
 
     Ok(AuditResponse {
         model: inference.model_name().to_string(),
@@ -246,6 +321,27 @@ pub fn run_with_observer(
         summary,
         disclaimer: state.playbook.disclaimer.clone(),
     })
+}
+
+/// Model calls to announce before the types are known: one to classify each
+/// clause, and one rule for it.
+pub(crate) fn estimated_total(clauses: usize) -> usize {
+    clauses * 2
+}
+
+fn checkpoint(
+    observer: &mut dyn FnMut(AuditProgress) -> bool,
+    progress: AuditProgress,
+) -> Result<(), ApiError> {
+    if observer(progress) {
+        Ok(())
+    } else {
+        Err(ApiError::coded(
+            StatusCode::from_u16(499).expect("499 is a valid status code"),
+            "cancelled",
+            "analysis cancelled",
+        ))
+    }
 }
 
 fn prepare_clauses(state: &AppState, request: &AuditRequest) -> Result<Vec<String>, ApiError> {

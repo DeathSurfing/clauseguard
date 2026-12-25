@@ -77,6 +77,7 @@ flowchart LR
 | FR-2 | Extract document structure into ordered blocks with stable anchors. DOCX: paragraphs, lists, tables, headings. PDF: per-page text with character bounds. |
 | FR-3 | Detect language (`hi`, `en`, `hi-en`) and allow a manual override before audit. |
 | FR-4 | Run the playbook asynchronously with progress, cancellation, and per-clause findings (decision, risk, review flag, confidence, citations). |
+| FR-4a | Find each clause's type first and run only the rules for it. Show the type and its confidence. Flag uncertain clauses for a lawyer and report clauses outside the playbook as not covered. Neither may appear as accepted. |
 | FR-5 | Review UI: clause list, findings, requirement evidence, proposed fallback, accept/reject/edit, conflict resolution. |
 | FR-6 | Export DOCX with accepted redlines as native tracked changes authored by "ClauseGuard". |
 | FR-7 | Export PDF with accepted redlines as highlight + comment annotations on the original pages. |
@@ -86,7 +87,21 @@ flowchart LR
 
 ### 4.2 The redline contract (read this before designing the UI)
 
-The model returns one of `accept`, `redline`, or `escalate` per **clause × rule**.
+The model returns one of `accept`, `redline`, or `escalate` per **clause and
+rule**, but only for rules that match the clause's type. The type step runs first
+and has three outcomes:
+
+- `covered`: every type at or above `run_threshold` has its rule run. A clause
+  about payment and liability is checked against both rules.
+- `not_covered`: the clause is about something the playbook has no rule for. No
+  rule runs. This is not an acceptance.
+- `uncertain`: the types that pass `run_threshold` add up to less than
+  `min_confidence`. The clause needs a lawyer, even if a plausible rule ran and
+  said `accept`.
+
+A caller that names rules gets those rules on every clause, with no type step.
+
+For each rule that runs:
 
 - `accept`: keep the clause.
 - `redline`: replace the clause with the playbook fallback for that rule.
@@ -98,14 +113,16 @@ due in 90 days" is replaced by the pre-approved payment fallback, not edited to
 
 Consequences:
 
-1. **Conflicts are normal.** Two rules can redline the same clause with
-   different fallbacks. At most one replacement may be accepted per clause.
+1. **Conflicts still happen.** A clause that covers two topics can get two
+   redlines with different fallbacks, and so can one checked against named rules.
+   At most one replacement may be accepted per clause.
    The server enforces this; the UI requires an explicit choice.
 2. **Formatting is preserved at paragraph level.** The original runs are
    marked deleted and the fallback is inserted as a new run. Character-level
    formatting inside the clause is not preserved in the replacement.
 3. **Escalations and review flags are separate from redlines.** A clause can be
-   accepted *and* require review.
+   accepted *and* require review. A clause can also require review with no
+   findings at all, when its type is uncertain.
 
 ### 4.3 Non-goals for v1
 
@@ -159,12 +176,16 @@ Three panes at ≥1280 px:
 - Finding card shows: rule title, severity, risk, decision, requirement (the
   "why"), proposed replacement, word-level diff, citations, review flag,
   confidence (labelled as model confidence, not accuracy).
+- Clause card shows the clause type and its confidence. "Not covered by the
+  playbook" and "type uncertain, needs a lawyer" are separate visible states and
+  never look like an accepted or reviewed clause.
 - Conflict state: when a clause has multiple redline candidates, the card
   shows all of them and requires a choice; "accept recommended" is disabled.
 - Keyboard: `j`/`k` next/previous clause, `a` accept, `r` reject, `e` edit,
   `x` escalate, `Esc` close editor.
 - Decisions persist immediately (optimistic update, rollback on error).
-- Filters: all, open, redlines, escalated, conflicts, low-confidence.
+- Filters: all, open, redlines, escalated (uncertain clauses included), not
+  covered, conflicts, low-confidence.
 - Export is blocked while any conflict is unresolved.
 
 ### 5.3 States
@@ -173,7 +194,7 @@ Three panes at ≥1280 px:
 |---|---|
 | Uploading | Per-file progress, cancel. |
 | Extracting | Step indicator with block/clause counts. |
-| Auditing | Progress bar from job events (`done/total`), estimated time, cancel. |
+| Auditing | Progress bar from job events (`done/total`), naming the step: finding clause types, then checking rules. Estimated time, cancel. |
 | Failed | Error code, human message, retry, download diagnostics (no document text). |
 | Ready | Review workspace. |
 | Exporting | Short spinner; download starts. |
@@ -289,7 +310,7 @@ All tables use UUID primary keys and `created_at timestamptz`.
 |---|---|---|
 | `documents` | `id`, `filename`, `kind` (`docx`/`pdf`), `size_bytes`, `sha256`, `storage_key`, `language`, `status`, `clause_count`, `error_code`, `error_message`, `deleted_at` | Original bytes are immutable. |
 | `document_blocks` | `id`, `document_id`, `ordinal`, `anchor`, `kind` (`paragraph`/`heading`/`table_cell`/`page`), `text`, `page`, `bbox`, `parent_block_id` | Anchor is format-specific and stable for the stored bytes. |
-| `clauses` | `id`, `document_id`, `ordinal`, `anchor_start`, `anchor_end`, `body_anchors` (jsonb), `heading_anchors` (jsonb), `text`, `language`, `char_count` | `body_anchors` excludes headings; a redline replaces body only. |
+| `clauses` | `id`, `document_id`, `ordinal`, `anchor_start`, `anchor_end`, `body_anchors` (jsonb), `heading_anchors` (jsonb), `text`, `language`, `char_count`, `clause_type` (jsonb), `requires_review` | `body_anchors` excludes headings; a redline replaces body only. `clause_type` holds status, type, confidence and matched types; null when the caller named the rules. |
 | `jobs` | `id`, `document_id`, `kind`, `status`, `rules` (jsonb), `total_steps`, `done_steps`, `error_code`, `error_message`, `started_at`, `finished_at` | One active audit per document. |
 | `findings` | `id`, `job_id`, `clause_id`, `rule_id`, `decision`, `risk`, `risk_score`, `review`, `requires_review`, `confidence`, `action_probability`, `replacement`, `citations` (jsonb), `status`, `edited_replacement`, `decided_at` | `replacement` is snapshotted from the playbook at audit time. |
 | `document_events` | `id`, `document_id`, `actor`, `action`, `payload` (jsonb), `created_at` | Decision audit trail; phase 4 auth adds `actor_user_id`. |
@@ -323,6 +344,21 @@ Keep the existing endpoints (`/health`, `/ready`, `/v1/rules`) and add:
 | `GET` | `/v1/documents/{id}/export.pdf` | Streams annotated PDF. `409` if no accepted redlines. |
 | `GET` | `/v1/documents/{id}/pdf` | Original PDF for the client viewer (range requests supported). |
 
+The web app uses the stateless routes, which store nothing on the server:
+
+| Method | Path | Purpose |
+|---|---|---|
+| `POST` | `/v1/analyze` | Multipart document in, full review out. |
+| `POST` | `/v1/analyze/jobs` | The same analysis as a job. Returns `202 {job_id}`. |
+| `GET`, `DELETE` | `/v1/analyze/jobs/{job_id}` | Poll or cancel a job. |
+| `POST` | `/v1/analyze/local/prepare` | On-device stage 1: returns the clause-type batch. |
+| `POST` | `/v1/analyze/local/route` | Clause-type logits in, batch for the matching rules out. `batch` is null when no rule applies. |
+| `POST` | `/v1/analyze/local/complete` | Rule logits in, full review out. |
+
+A review lists clauses as `{clause, clause_type, requires_review, findings}`.
+`clause_type` is `{status, id, title, confidence, matched, requires_review}` with
+`status` one of `covered`, `not_covered`, `uncertain`.
+
 Error envelope, consistent with the current API:
 
 ```json
@@ -332,13 +368,14 @@ Error envelope, consistent with the current API:
 Error codes: `unsupported_type`, `too_large`, `encrypted_document`,
 `signed_document`, `scanned_pdf`, `parse_failed`, `no_clauses`,
 `clause_too_long`, `model_not_ready`, `audit_conflict`, `decision_conflict`,
-`unresolved_conflicts`, `no_accepted_redlines`, `export_failed`.
+`unresolved_conflicts`, `no_accepted_redlines`, `export_failed`. On-device only:
+`wrong_stage`, `local_clause_too_long`, `local_batch_too_large`.
 
 SSE example:
 
 ```text
 event: progress
-data: {"job_id":"job_01","status":"running","done":64,"total":296}
+data: {"job_id":"job_01","status":"running","phase":"rules","done":52,"total":68}
 
 event: done
 data: {"job_id":"job_01","status":"succeeded","findings":37,"redlines":5}
@@ -500,14 +537,19 @@ write annotations, use `lopdf` directly (the fallback in the stack table).
 
 - One active audit per API instance, guarded by a global `Semaphore(1)`
   initially. The model is CPU-heavy; oversubscription hurts all jobs.
-- Per clause, build one prompt state per selected rule and call
-  `predict_batch` once (8 states × 3 questions in one forward pass). Use
+- The first pass asks one clause-type question per clause. The second asks three
+  questions for each rule that applies. Without the type step, 40 clauses and 8
+  rules cost 320 calls.
+- Per clause, build one prompt state per rule that applies and call
+  `predict_batch` once (3 questions per state in one forward pass). Use
   `BatchOptions { batch_size: 8, sort_by_length: true }` as the starting point
   and measure.
 - Clauses over 2,500 characters use `predict_long` per state; do not mix them
   into the batch path. If the prompt still exceeds the model window, surface a
   review flag rather than a hard failure.
-- Progress is `done_steps / (clauses × rules)`; emit SSE every 5% or 2 seconds.
+- Progress is model calls done over model calls expected. The total is an
+  estimate of two calls per clause while finding types, and exact once the rules
+  start. `phase` is `classify` or `rules`. Emit SSE every 5% or 2 seconds.
 - Cancellation is cooperative: check a flag between batches; mark the job
   `cancelled` and discard partial findings.
 - On process restart, mark `running` jobs `failed` with `interrupted`; the user
@@ -519,7 +561,18 @@ write annotations, use `lopdf` directly (the fallback in the stack table).
   | 30 pages / 120 clauses | 8 | P50 < 3 min, P95 < 8 min |
   | 100 pages / 300 clauses | 8 | < 15 min, hard timeout 30 min |
 
-  Current single-inference latency is ~0.4 s; batching is the main lever.
+  Current single-inference latency is ~0.4 s; fewer calls and batching are the
+  main levers.
+
+  Measured on the 40-clause synthetic contract (`training/bench/contract40.py`,
+  8-core CPU, median of 3 alternating runs; full numbers in
+  [`training/REPORT.md`](../training/REPORT.md)):
+
+  | Checkpoint | Before (320 calls / 960 rows) | After (clause-type routing) | Calls / rows |
+  | --- | ---: | ---: | ---: |
+  | `base` (22L fp32, 1,263 MiB) | `157.11 s` | `27.25 s` (`5.8×`) | `85` / `175` |
+  | `std-core_cuad_alea-s2` (22L fp32, 1,263 MiB) | `157.01 s` | `18.73 s` (`8.4×`) | `67` / `121` |
+  | `small-plain-s0-48k-int8` (10L int8, 110 MiB) | `103.53 s` | `14.39 s` (`10.9×` vs base before) | `68` / `124` |
 
 ## 12. Web application
 
@@ -594,7 +647,13 @@ hosted launch. This is an open question, not a v1 blocker for local use.
 
 Introduce a `MODEL_BACKEND=fake` mode (trait-based inference) so E2E and CI run
 without a 1.2 GB checkpoint. Fake results must be deterministic and cover
-accept/redline/escalate/conflict.
+accept/redline/escalate/conflict. The fake finds clause types by keyword and
+covers covered, not covered and uncertain; "ambiguous" in a clause makes it
+uncertain.
+
+The server and on-device paths must return the same review. A unit test sends the
+same stand-in model through both, and `training/bench/parity.py` repeats the
+comparison with a real checkpoint.
 
 ## 15. Deployment
 
@@ -695,6 +754,7 @@ weakens the core promise.
 | DOCX tracked changes break in Word | High | Golden fixtures, manual Word/LibreOffice QA, conservative edits, reject signed/encrypted files. |
 | Whole-clause redlines disappoint users expecting surgical edits | High | Set expectations in the UI; show the full fallback; add span-level output as a later model project. |
 | PDF anchoring in multi-column/table PDFs | Medium | pdfium char bounds, low-confidence flags, page-level fallback; spike early. |
+| The type step puts a clause under the wrong topic, so the right rule never runs | High | Run every type above a low threshold; flag low totals for a lawyer; show "not covered" instead of hiding it; tune thresholds on validation data and report the errors. |
 | Multiple rules conflict on one clause | Medium | Explicit conflict UI; server-enforced single accepted redline. |
 | Confidential data exposure | High | No text logging, encryption, retention, worker isolation, access control. |
 | Scope creep into collaboration/e-sign | High | Explicit non-goals; ship DOCX-first. |

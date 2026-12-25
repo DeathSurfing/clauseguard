@@ -61,10 +61,14 @@ fn pdfium() -> Option<Pdfium> {
 fn test_app(pdfium: Arc<Pdfium>) -> Router {
     let playbook = Playbook::load(&playbook_path()).expect("project playbook should be valid");
     let questions = playbook.build_questions().expect("questions should build");
+    let type_questions = playbook
+        .build_type_questions()
+        .expect("type question should build");
     let state = AppState {
         inference: Some(Arc::new(FakeInference::new()) as Arc<dyn Inference>),
         playbook: Arc::new(playbook),
         questions: Arc::new(questions),
+        type_questions: Arc::new(type_questions),
         config: Arc::new(config()),
         documents: Arc::new(DocumentStore::new()),
         jobs: Arc::new(clauseguard_runner::jobs::JobStore::new()),

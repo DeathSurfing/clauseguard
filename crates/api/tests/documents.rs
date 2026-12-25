@@ -55,10 +55,14 @@ fn config(max_upload_bytes: usize) -> Config {
 fn state(inference: Option<Arc<dyn Inference>>, max_upload_bytes: usize) -> AppState {
     let playbook = Playbook::load(&playbook_path()).expect("project playbook should be valid");
     let questions = playbook.build_questions().expect("questions should build");
+    let type_questions = playbook
+        .build_type_questions()
+        .expect("type question should build");
     AppState {
         inference,
         playbook: Arc::new(playbook),
         questions: Arc::new(questions),
+        type_questions: Arc::new(type_questions),
         config: Arc::new(config(max_upload_bytes)),
         documents: Arc::new(DocumentStore::new()),
         jobs: Arc::new(clauseguard_runner::jobs::JobStore::new()),
@@ -251,6 +255,19 @@ async fn wait_for_job(app: &Router, job_id: &str) -> Value {
     panic!("job {job_id} did not finish");
 }
 
+/// Naming every rule makes several rules compete on one clause, which the
+/// conflict and export tests need.
+const EVERY_RULE: [&str; 8] = [
+    "liability_cap",
+    "indemnity",
+    "termination",
+    "payment",
+    "data_protection",
+    "ip_ownership",
+    "dispute_resolution",
+    "employment_noncompete",
+];
+
 async fn audit_and_read(app: &Router, bytes: &[u8]) -> (String, Vec<Value>) {
     let document_id = upload(app, bytes).await;
     let (status, started) = send(
@@ -258,7 +275,7 @@ async fn audit_and_read(app: &Router, bytes: &[u8]) -> (String, Vec<Value>) {
         json_request(
             "POST",
             &format!("/v1/documents/{document_id}/audit"),
-            json!({}),
+            json!({ "rules": EVERY_RULE }),
         ),
     )
     .await;
@@ -387,7 +404,10 @@ async fn audit_reaches_succeeded_and_findings_group_by_clause() {
         "audit start failed: {started}"
     );
     assert_eq!(started["status"], "queued");
-    assert_eq!(started["total"], 16, "two clauses times eight rules");
+    assert_eq!(
+        started["total"], 4,
+        "one type and about one rule per clause"
+    );
 
     let job_id = started["job_id"]
         .as_str()
@@ -396,8 +416,8 @@ async fn audit_reaches_succeeded_and_findings_group_by_clause() {
     let job = wait_for_job(&app, &job_id).await;
     assert_eq!(job["status"], "succeeded", "audit failed: {job}");
     assert_eq!(job["document_id"], document_id);
-    assert_eq!(job["total"], 16);
-    assert_eq!(job["done"], 16);
+    assert_eq!(job["total"], 4);
+    assert_eq!(job["done"], 4);
     assert!(job["error"].is_null());
 
     let (status, findings) =
@@ -407,11 +427,17 @@ async fn audit_reaches_succeeded_and_findings_group_by_clause() {
         .as_array()
         .expect("clauses should be an array");
     assert_eq!(clauses.len(), 2);
-    for clause in clauses {
+    for (clause, (clause_type, rule)) in clauses
+        .iter()
+        .zip([("liability", "liability_cap"), ("payment", "payment")])
+    {
+        assert_eq!(clause["clause_type"]["id"], clause_type);
+        assert_eq!(clause["clause_type"]["status"], "covered");
         let clause_findings = clause["findings"]
             .as_array()
             .expect("findings should be an array");
-        assert_eq!(clause_findings.len(), 8);
+        assert_eq!(clause_findings.len(), 1);
+        assert_eq!(clause_findings[0]["rule_id"], rule);
         for finding in clause_findings {
             assert_eq!(finding["status"], "pending");
             assert_eq!(finding["clause_id"], clause["clause"]["id"]);

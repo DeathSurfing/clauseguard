@@ -55,10 +55,14 @@ fn config(max_upload_bytes: usize) -> Config {
 fn test_app_with_limit(max_upload_bytes: usize) -> Router {
     let playbook = Playbook::load(&playbook_path()).expect("project playbook should be valid");
     let questions = playbook.build_questions().expect("questions should build");
+    let type_questions = playbook
+        .build_type_questions()
+        .expect("type question should build");
     let state = AppState {
         inference: Some(Arc::new(FakeInference::new()) as Arc<dyn Inference>),
         playbook: Arc::new(playbook),
         questions: Arc::new(questions),
+        type_questions: Arc::new(type_questions),
         config: Arc::new(config(max_upload_bytes)),
         documents: Arc::new(DocumentStore::new()),
         jobs: Arc::new(clauseguard_runner::jobs::JobStore::new()),
@@ -240,7 +244,7 @@ async fn analyze_returns_clauses_and_findings_without_storing_the_document() {
     assert_eq!(body["document"]["blocks"], 4);
     assert_eq!(body["document"]["clauses"], 2);
     assert_eq!(body["document"]["model"], "fake-inference");
-    assert_eq!(body["document"]["playbook_version"], 1);
+    assert_eq!(body["document"]["playbook_version"], 2);
     assert_eq!(
         body["document"]["sha256"]
             .as_str()
@@ -253,7 +257,7 @@ async fn analyze_returns_clauses_and_findings_without_storing_the_document() {
         .as_array()
         .expect("clauses should be an array");
     assert_eq!(clauses.len(), 2);
-    for clause in clauses {
+    for (clause, rule) in clauses.iter().zip(["liability_cap", "payment"]) {
         let clause_id = clause["clause"]["id"]
             .as_str()
             .expect("clause id should be a string");
@@ -265,7 +269,8 @@ async fn analyze_returns_clauses_and_findings_without_storing_the_document() {
         let findings = clause["findings"]
             .as_array()
             .expect("findings should be an array");
-        assert_eq!(findings.len(), 8, "every rule runs on every clause");
+        assert_eq!(findings.len(), 1, "only the rule for the clause type runs");
+        assert_eq!(findings[0]["rule_id"], rule);
         for finding in findings {
             assert_eq!(finding["clause_id"], clause_id);
             assert_eq!(finding["status"], "pending");

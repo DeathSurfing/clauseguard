@@ -1,0 +1,1136 @@
+{
+  "type_questions": [
+    {
+      "id": "clause_type",
+      "type": "choice",
+      "instructions": "Which topic does this contract clause cover?",
+      "criteria": [
+        [
+          "liability",
+          "Caps, exclusions or extent of a party's liability for loss or damages."
+        ],
+        [
+          "indemnity",
+          "One party must compensate or hold the other harmless for claims or losses."
+        ],
+        [
+          "termination",
+          "Ending, renewing or being locked into the agreement, with notice or cure periods."
+        ],
+        [
+          "payment",
+          "Fees, invoices, due dates, late interest, set-off or withholding payment."
+        ],
+        [
+          "data_protection",
+          "Collecting, using, sharing, storing, securing or deleting personal data."
+        ],
+        [
+          "intellectual_property",
+          "Ownership, assignment or licence of deliverables, work product or IP rights."
+        ],
+        [
+          "dispute_resolution",
+          "Arbitration, courts, seat, jurisdiction or governing law."
+        ],
+        [
+          "work_restraint",
+          "Limits on working elsewhere, competing or soliciting, during or after the engagement."
+        ],
+        [
+          "other",
+          "None of the above topics."
+        ]
+      ]
+    }
+  ],
+  "rule_questions": [
+    {
+      "id": "decision",
+      "type": "choice",
+      "instructions": "Does the clause meet the playbook requirement, and can the pre-approved fallback fix it?",
+      "criteria": [
+        [
+          "accept",
+          "The clause meets the playbook requirement as written."
+        ],
+        [
+          "redline",
+          "The clause does not meet the requirement, but the pre-approved fallback fixes it."
+        ],
+        [
+          "escalate",
+          "The clause is ambiguous, unusually broad, or legally risky; a lawyer must review it."
+        ]
+      ]
+    },
+    {
+      "id": "risk",
+      "type": "score",
+      "instructions": "How much legal risk does this clause create for the Customer?",
+      "criteria": [
+        "low",
+        "medium",
+        "high",
+        "critical"
+      ]
+    },
+    {
+      "id": "review",
+      "type": "noul",
+      "instructions": "Does this clause require review by an Indian-qualified lawyer before signature?",
+      "criteria": [
+        null,
+        null
+      ]
+    }
+  ],
+  "prompts": [
+    {
+      "language": "en",
+      "rule": null,
+      "clause": "1. PAYMENT\nCustomer shall pay {clause} within 45 days; see {language_label} and <mask>.",
+      "prompt": "JURISDICTION: India\nCLAUSE (English): 1. PAYMENT\nCustomer shall pay {clause} within 45 days; see {language_label} and <mask>.",
+      "sequences": [
+        {
+          "question": "clause_type",
+          "tokens": 210,
+          "markers": [
+            13,
+            32,
+            49,
+            68,
+            88,
+            107,
+            126,
+            142,
+            163
+          ],
+          "ids": "d6fdcc1bdd06dedc"
+        }
+      ]
+    },
+    {
+      "language": "en",
+      "rule": "liability_cap",
+      "clause": "1. PAYMENT\nCustomer shall pay {clause} within 45 days; see {language_label} and <mask>.",
+      "prompt": "JURISDICTION: India\nPLAYBOOK RULE: liability_cap\nREQUIREMENT (EN): Aggregate liability under the agreement must be capped at the fees paid in the twelve months before the claim. Unlimited liability, and liability for indirect or consequential loss, must not be accepted.\nREQUIREMENT (HI): अनुबंध के अंतर्गत कुल देयता दावे से पहले के बारह महीनों में भुगतान किए गए शुल्क तक सीमित होनी चाहिए। असीमित देयता तथा अप्रत्यक्ष या परिणामी हानि की देयता स्वीकार नहीं की जानी चाहिए।\nCLAUSE (English): 1. PAYMENT\nCustomer shall pay {clause} within 45 days; see {language_label} and <mask>.",
+      "sequences": [
+        {
+          "question": "decision",
+          "tokens": 238,
+          "markers": [
+            23,
+            35,
+            56
+          ],
+          "ids": "723189e94242a1f1"
+        },
+        {
+          "question": "risk",
+          "tokens": 202,
+          "markers": [
+            17,
+            23,
+            29,
+            35
+          ],
+          "ids": "4544a5b3458163f8"
+        },
+        {
+          "question": "review",
+          "tokens": 199,
+          "markers": [
+            20,
+            30
+          ],
+          "ids": "e99771a4c439cac2"
+        }
+      ]
+    },
+    {
+      "language": "en",
+      "rule": "indemnity",
+      "clause": "1. PAYMENT\nCustomer shall pay {clause} within 45 days; see {language_label} and <mask>.",
+      "prompt": "JURISDICTION: India\nPLAYBOOK RULE: indemnity\nREQUIREMENT (EN): Indemnity must be mutual, limited to third-party claims arising from the indemnifying party's breach or negligence, and must not require a party to indemnify the other for its own negligence.\nREQUIREMENT (HI): क्षतिपूर्ति पारस्परिक होनी चाहिए, केवल क्षतिपूर्ति देने वाले पक्ष के उल्लंघन या लापरवाही से उत्पन्न तीसरे पक्ष के दावों तक सीमित होनी चाहिए, और किसी पक्ष को दूसरे पक्ष की अपनी लापरवाही के लिए क्षतिपूर्ति करने की आवश्यकता नहीं होनी चाहिए।\nCLAUSE (English): 1. PAYMENT\nCustomer shall pay {clause} within 45 days; see {language_label} and <mask>.",
+      "sequences": [
+        {
+          "question": "decision",
+          "tokens": 258,
+          "markers": [
+            23,
+            35,
+            56
+          ],
+          "ids": "1ac0e4910ad82fe7"
+        },
+        {
+          "question": "risk",
+          "tokens": 222,
+          "markers": [
+            17,
+            23,
+            29,
+            35
+          ],
+          "ids": "c291ee8b26f7e942"
+        },
+        {
+          "question": "review",
+          "tokens": 219,
+          "markers": [
+            20,
+            30
+          ],
+          "ids": "2eab8df186bc7708"
+        }
+      ]
+    },
+    {
+      "language": "en",
+      "rule": "termination",
+      "clause": "1. PAYMENT\nCustomer shall pay {clause} within 45 days; see {language_label} and <mask>.",
+      "prompt": "JURISDICTION: India\nPLAYBOOK RULE: termination\nREQUIREMENT (EN): Either party may terminate for convenience on thirty days' written notice. Termination for material breach must allow a thirty-day cure period.\nREQUIREMENT (HI): कोई भी पक्ष तीस दिनों के लिखित नोटिस पर सुविधा के लिए अनुबंध समाप्त कर सकता है। गंभीर उल्लंघन के लिए समाप्ति में तीस दिनों की सुधार अवधि दी जानी चाहिए।\nCLAUSE (English): 1. PAYMENT\nCustomer shall pay {clause} within 45 days; see {language_label} and <mask>.",
+      "sequences": [
+        {
+          "question": "decision",
+          "tokens": 216,
+          "markers": [
+            23,
+            35,
+            56
+          ],
+          "ids": "08510ec8ed7b2d89"
+        },
+        {
+          "question": "risk",
+          "tokens": 180,
+          "markers": [
+            17,
+            23,
+            29,
+            35
+          ],
+          "ids": "7433d996bd138358"
+        },
+        {
+          "question": "review",
+          "tokens": 177,
+          "markers": [
+            20,
+            30
+          ],
+          "ids": "cd5cc245a96c2b0e"
+        }
+      ]
+    },
+    {
+      "language": "en",
+      "rule": "payment",
+      "clause": "1. PAYMENT\nCustomer shall pay {clause} within 45 days; see {language_label} and <mask>.",
+      "prompt": "JURISDICTION: India\nPLAYBOOK RULE: payment\nREQUIREMENT (EN): Undisputed invoices must be paid within forty-five days of receipt. Late-payment interest must not exceed the contractual rate, and payment must not be conditional on unrelated obligations.\nREQUIREMENT (HI): अविवादित चालान प्राप्ति के पैंतालीस दिनों के भीतर भुगतान किए जाने चाहिए। विलंब भुगतान ब्याज संविदात्मक दर से अधिक नहीं होना चाहिए, और भुगतान को असंबंधित दायित्वों पर निर्भर नहीं बनाया जाना चाहिए।\nCLAUSE (English): 1. PAYMENT\nCustomer shall pay {clause} within 45 days; see {language_label} and <mask>.",
+      "sequences": [
+        {
+          "question": "decision",
+          "tokens": 241,
+          "markers": [
+            23,
+            35,
+            56
+          ],
+          "ids": "219ac3de9793cad7"
+        },
+        {
+          "question": "risk",
+          "tokens": 205,
+          "markers": [
+            17,
+            23,
+            29,
+            35
+          ],
+          "ids": "51ac20180cdf1f58"
+        },
+        {
+          "question": "review",
+          "tokens": 202,
+          "markers": [
+            20,
+            30
+          ],
+          "ids": "6033c64724a81d12"
+        }
+      ]
+    },
+    {
+      "language": "en",
+      "rule": "data_protection",
+      "clause": "1. PAYMENT\nCustomer shall pay {clause} within 45 days; see {language_label} and <mask>.",
+      "prompt": "JURISDICTION: India\nPLAYBOOK RULE: data_protection\nREQUIREMENT (EN): Processing of personal data must comply with the Digital Personal Data Protection Act, 2023. The clause must state the purpose, require valid consent where applicable, provide grievance redressal, and require breach notification without undue delay.\nREQUIREMENT (HI): व्यक्तिगत डेटा का प्रसंस्करण डिजिटल व्यक्तिगत डेटा संरक्षण अधिनियम, 2023 के अनुरूप होना चाहिए। खंड में उद्देश्य स्पष्ट होना चाहिए, जहाँ लागू हो वैध सहमति आवश्यक होनी चाहिए, शिकायत निवारण उपलब्ध होना चाहिए, और बिना अनुचित देरी के उल्लंघन की सूचना देना आवश्यक होना चाहिए।\nCLAUSE (English): 1. PAYMENT\nCustomer shall pay {clause} within 45 days; see {language_label} and <mask>.",
+      "sequences": [
+        {
+          "question": "decision",
+          "tokens": 275,
+          "markers": [
+            23,
+            35,
+            56
+          ],
+          "ids": "a243ee5e3745784c"
+        },
+        {
+          "question": "risk",
+          "tokens": 239,
+          "markers": [
+            17,
+            23,
+            29,
+            35
+          ],
+          "ids": "f565bd7fa4e7f71f"
+        },
+        {
+          "question": "review",
+          "tokens": 236,
+          "markers": [
+            20,
+            30
+          ],
+          "ids": "874f288b999447ad"
+        }
+      ]
+    },
+    {
+      "language": "en",
+      "rule": "ip_ownership",
+      "clause": "1. PAYMENT\nCustomer shall pay {clause} within 45 days; see {language_label} and <mask>.",
+      "prompt": "JURISDICTION: India\nPLAYBOOK RULE: ip_ownership\nREQUIREMENT (EN): Customer must own all deliverables and work product created specifically for it. Supplier may retain pre-existing materials and a licence to reuse generic know-how, but not ownership of Customer-specific deliverables.\nREQUIREMENT (HI): ग्राहक को उसके लिए विशेष रूप से तैयार किए गए सभी डिलिवरेबल्स और कार्य-उत्पाद का स्वामित्व होना चाहिए। आपूर्तिकर्ता पूर्व-विद्यमान सामग्री और सामान्य जानकारी के पुनः उपयोग का लाइसेंस रख सकता है, लेकिन ग्राहक-विशिष्ट डिलिवरेबल्स का स्वामित्व नहीं।\nCLAUSE (English): 1. PAYMENT\nCustomer shall pay {clause} within 45 days; see {language_label} and <mask>.",
+      "sequences": [
+        {
+          "question": "decision",
+          "tokens": 253,
+          "markers": [
+            23,
+            35,
+            56
+          ],
+          "ids": "c9e3178eda1d7ee3"
+        },
+        {
+          "question": "risk",
+          "tokens": 217,
+          "markers": [
+            17,
+            23,
+            29,
+            35
+          ],
+          "ids": "841261b3e60bdff0"
+        },
+        {
+          "question": "review",
+          "tokens": 214,
+          "markers": [
+            20,
+            30
+          ],
+          "ids": "3800ba8521851e36"
+        }
+      ]
+    },
+    {
+      "language": "en",
+      "rule": "dispute_resolution",
+      "clause": "1. PAYMENT\nCustomer shall pay {clause} within 45 days; see {language_label} and <mask>.",
+      "prompt": "JURISDICTION: India\nPLAYBOOK RULE: dispute_resolution\nREQUIREMENT (EN): Disputes must be resolved by arbitration seated in India under the Arbitration and Conciliation Act, 1996, before a neutral arbitrator, with the seat specified. Exclusive foreign jurisdiction is not acceptable for an Indian contract.\nREQUIREMENT (HI): विवादों का समाधान मध्यस्थता और सुलह अधिनियम, 1996 के अंतर्गत भारत में स्थित मध्यस्थता द्वारा तटस्थ मध्यस्थ के समक्ष किया जाना चाहिए, और स्थान निर्दिष्ट होना चाहिए। भारतीय अनुबंध के लिए अनन्य विदेशी अधिकारक्षेत्र स्वीकार्य नहीं है।\nCLAUSE (English): 1. PAYMENT\nCustomer shall pay {clause} within 45 days; see {language_label} and <mask>.",
+      "sequences": [
+        {
+          "question": "decision",
+          "tokens": 254,
+          "markers": [
+            23,
+            35,
+            56
+          ],
+          "ids": "19ec46d81c010cdd"
+        },
+        {
+          "question": "risk",
+          "tokens": 218,
+          "markers": [
+            17,
+            23,
+            29,
+            35
+          ],
+          "ids": "eecf233b6e3346b0"
+        },
+        {
+          "question": "review",
+          "tokens": 215,
+          "markers": [
+            20,
+            30
+          ],
+          "ids": "efbec907f7665012"
+        }
+      ]
+    },
+    {
+      "language": "en",
+      "rule": "employment_noncompete",
+      "clause": "1. PAYMENT\nCustomer shall pay {clause} within 45 days; see {language_label} and <mask>.",
+      "prompt": "JURISDICTION: India\nPLAYBOOK RULE: employment_noncompete\nREQUIREMENT (EN): Post-employment non-compete restrictions are generally void in India under section 27 of the Indian Contract Act, 1872. The clause must not restrain an employee from lawful employment after termination; confidentiality and IP assignment may survive.\nREQUIREMENT (HI): भारतीय अनुबंध अधिनियम, 1872 की धारा 27 के अंतर्गत सेवा-पश्चात गैर-प्रतिस्पर्धा प्रतिबंध आमतौर पर शून्य हैं। खंड कर्मचारी को समाप्ति के बाद वैध रोजगार से नहीं रोक सकता; गोपनीयता और बौद्धिक संपदा समर्पण लागू रह सकते हैं।\nCLAUSE (English): 1. PAYMENT\nCustomer shall pay {clause} within 45 days; see {language_label} and <mask>.",
+      "sequences": [
+        {
+          "question": "decision",
+          "tokens": 278,
+          "markers": [
+            23,
+            35,
+            56
+          ],
+          "ids": "989a5248e927aa73"
+        },
+        {
+          "question": "risk",
+          "tokens": 242,
+          "markers": [
+            17,
+            23,
+            29,
+            35
+          ],
+          "ids": "6ad0df2762e2a15e"
+        },
+        {
+          "question": "review",
+          "tokens": 239,
+          "markers": [
+            20,
+            30
+          ],
+          "ids": "e78f152375614b88"
+        }
+      ]
+    },
+    {
+      "language": "hi",
+      "rule": null,
+      "clause": "ग्राहक प्रत्येक चालान का भुगतान पैंतालीस (45) दिनों के भीतर करेगा।",
+      "prompt": "JURISDICTION: India\nCLAUSE (Hindi): ग्राहक प्रत्येक चालान का भुगतान पैंतालीस (45) दिनों के भीतर करेगा।",
+      "sequences": [
+        {
+          "question": "clause_type",
+          "tokens": 209,
+          "markers": [
+            13,
+            32,
+            49,
+            68,
+            88,
+            107,
+            126,
+            142,
+            163
+          ],
+          "ids": "b1d05ef56215d6db"
+        }
+      ]
+    },
+    {
+      "language": "hi",
+      "rule": "liability_cap",
+      "clause": "ग्राहक प्रत्येक चालान का भुगतान पैंतालीस (45) दिनों के भीतर करेगा।",
+      "prompt": "JURISDICTION: India\nPLAYBOOK RULE: liability_cap\nREQUIREMENT (EN): Aggregate liability under the agreement must be capped at the fees paid in the twelve months before the claim. Unlimited liability, and liability for indirect or consequential loss, must not be accepted.\nREQUIREMENT (HI): अनुबंध के अंतर्गत कुल देयता दावे से पहले के बारह महीनों में भुगतान किए गए शुल्क तक सीमित होनी चाहिए। असीमित देयता तथा अप्रत्यक्ष या परिणामी हानि की देयता स्वीकार नहीं की जानी चाहिए।\nCLAUSE (Hindi): ग्राहक प्रत्येक चालान का भुगतान पैंतालीस (45) दिनों के भीतर करेगा।",
+      "sequences": [
+        {
+          "question": "decision",
+          "tokens": 237,
+          "markers": [
+            23,
+            35,
+            56
+          ],
+          "ids": "3a0a21af49cf5930"
+        },
+        {
+          "question": "risk",
+          "tokens": 201,
+          "markers": [
+            17,
+            23,
+            29,
+            35
+          ],
+          "ids": "020411d95df71c5f"
+        },
+        {
+          "question": "review",
+          "tokens": 198,
+          "markers": [
+            20,
+            30
+          ],
+          "ids": "c1ad41cc7c098f51"
+        }
+      ]
+    },
+    {
+      "language": "hi",
+      "rule": "indemnity",
+      "clause": "ग्राहक प्रत्येक चालान का भुगतान पैंतालीस (45) दिनों के भीतर करेगा।",
+      "prompt": "JURISDICTION: India\nPLAYBOOK RULE: indemnity\nREQUIREMENT (EN): Indemnity must be mutual, limited to third-party claims arising from the indemnifying party's breach or negligence, and must not require a party to indemnify the other for its own negligence.\nREQUIREMENT (HI): क्षतिपूर्ति पारस्परिक होनी चाहिए, केवल क्षतिपूर्ति देने वाले पक्ष के उल्लंघन या लापरवाही से उत्पन्न तीसरे पक्ष के दावों तक सीमित होनी चाहिए, और किसी पक्ष को दूसरे पक्ष की अपनी लापरवाही के लिए क्षतिपूर्ति करने की आवश्यकता नहीं होनी चाहिए।\nCLAUSE (Hindi): ग्राहक प्रत्येक चालान का भुगतान पैंतालीस (45) दिनों के भीतर करेगा।",
+      "sequences": [
+        {
+          "question": "decision",
+          "tokens": 257,
+          "markers": [
+            23,
+            35,
+            56
+          ],
+          "ids": "f837845ef1f8eeae"
+        },
+        {
+          "question": "risk",
+          "tokens": 221,
+          "markers": [
+            17,
+            23,
+            29,
+            35
+          ],
+          "ids": "5903f53bdc36ebd1"
+        },
+        {
+          "question": "review",
+          "tokens": 218,
+          "markers": [
+            20,
+            30
+          ],
+          "ids": "8881c27ab10c6f0f"
+        }
+      ]
+    },
+    {
+      "language": "hi",
+      "rule": "termination",
+      "clause": "ग्राहक प्रत्येक चालान का भुगतान पैंतालीस (45) दिनों के भीतर करेगा।",
+      "prompt": "JURISDICTION: India\nPLAYBOOK RULE: termination\nREQUIREMENT (EN): Either party may terminate for convenience on thirty days' written notice. Termination for material breach must allow a thirty-day cure period.\nREQUIREMENT (HI): कोई भी पक्ष तीस दिनों के लिखित नोटिस पर सुविधा के लिए अनुबंध समाप्त कर सकता है। गंभीर उल्लंघन के लिए समाप्ति में तीस दिनों की सुधार अवधि दी जानी चाहिए।\nCLAUSE (Hindi): ग्राहक प्रत्येक चालान का भुगतान पैंतालीस (45) दिनों के भीतर करेगा।",
+      "sequences": [
+        {
+          "question": "decision",
+          "tokens": 215,
+          "markers": [
+            23,
+            35,
+            56
+          ],
+          "ids": "f837283838a34508"
+        },
+        {
+          "question": "risk",
+          "tokens": 179,
+          "markers": [
+            17,
+            23,
+            29,
+            35
+          ],
+          "ids": "42cebd557ffbcfbf"
+        },
+        {
+          "question": "review",
+          "tokens": 176,
+          "markers": [
+            20,
+            30
+          ],
+          "ids": "2a4bbe4099fbcda5"
+        }
+      ]
+    },
+    {
+      "language": "hi",
+      "rule": "payment",
+      "clause": "ग्राहक प्रत्येक चालान का भुगतान पैंतालीस (45) दिनों के भीतर करेगा।",
+      "prompt": "JURISDICTION: India\nPLAYBOOK RULE: payment\nREQUIREMENT (EN): Undisputed invoices must be paid within forty-five days of receipt. Late-payment interest must not exceed the contractual rate, and payment must not be conditional on unrelated obligations.\nREQUIREMENT (HI): अविवादित चालान प्राप्ति के पैंतालीस दिनों के भीतर भुगतान किए जाने चाहिए। विलंब भुगतान ब्याज संविदात्मक दर से अधिक नहीं होना चाहिए, और भुगतान को असंबंधित दायित्वों पर निर्भर नहीं बनाया जाना चाहिए।\nCLAUSE (Hindi): ग्राहक प्रत्येक चालान का भुगतान पैंतालीस (45) दिनों के भीतर करेगा।",
+      "sequences": [
+        {
+          "question": "decision",
+          "tokens": 240,
+          "markers": [
+            23,
+            35,
+            56
+          ],
+          "ids": "c1545a2bdb274e7e"
+        },
+        {
+          "question": "risk",
+          "tokens": 204,
+          "markers": [
+            17,
+            23,
+            29,
+            35
+          ],
+          "ids": "998633b605925bbf"
+        },
+        {
+          "question": "review",
+          "tokens": 201,
+          "markers": [
+            20,
+            30
+          ],
+          "ids": "c7e7026442492b81"
+        }
+      ]
+    },
+    {
+      "language": "hi",
+      "rule": "data_protection",
+      "clause": "ग्राहक प्रत्येक चालान का भुगतान पैंतालीस (45) दिनों के भीतर करेगा।",
+      "prompt": "JURISDICTION: India\nPLAYBOOK RULE: data_protection\nREQUIREMENT (EN): Processing of personal data must comply with the Digital Personal Data Protection Act, 2023. The clause must state the purpose, require valid consent where applicable, provide grievance redressal, and require breach notification without undue delay.\nREQUIREMENT (HI): व्यक्तिगत डेटा का प्रसंस्करण डिजिटल व्यक्तिगत डेटा संरक्षण अधिनियम, 2023 के अनुरूप होना चाहिए। खंड में उद्देश्य स्पष्ट होना चाहिए, जहाँ लागू हो वैध सहमति आवश्यक होनी चाहिए, शिकायत निवारण उपलब्ध होना चाहिए, और बिना अनुचित देरी के उल्लंघन की सूचना देना आवश्यक होना चाहिए।\nCLAUSE (Hindi): ग्राहक प्रत्येक चालान का भुगतान पैंतालीस (45) दिनों के भीतर करेगा।",
+      "sequences": [
+        {
+          "question": "decision",
+          "tokens": 274,
+          "markers": [
+            23,
+            35,
+            56
+          ],
+          "ids": "f1c3137f088c9bab"
+        },
+        {
+          "question": "risk",
+          "tokens": 238,
+          "markers": [
+            17,
+            23,
+            29,
+            35
+          ],
+          "ids": "14f3991cd09fd926"
+        },
+        {
+          "question": "review",
+          "tokens": 235,
+          "markers": [
+            20,
+            30
+          ],
+          "ids": "4e78a5f7b4a98364"
+        }
+      ]
+    },
+    {
+      "language": "hi",
+      "rule": "ip_ownership",
+      "clause": "ग्राहक प्रत्येक चालान का भुगतान पैंतालीस (45) दिनों के भीतर करेगा।",
+      "prompt": "JURISDICTION: India\nPLAYBOOK RULE: ip_ownership\nREQUIREMENT (EN): Customer must own all deliverables and work product created specifically for it. Supplier may retain pre-existing materials and a licence to reuse generic know-how, but not ownership of Customer-specific deliverables.\nREQUIREMENT (HI): ग्राहक को उसके लिए विशेष रूप से तैयार किए गए सभी डिलिवरेबल्स और कार्य-उत्पाद का स्वामित्व होना चाहिए। आपूर्तिकर्ता पूर्व-विद्यमान सामग्री और सामान्य जानकारी के पुनः उपयोग का लाइसेंस रख सकता है, लेकिन ग्राहक-विशिष्ट डिलिवरेबल्स का स्वामित्व नहीं।\nCLAUSE (Hindi): ग्राहक प्रत्येक चालान का भुगतान पैंतालीस (45) दिनों के भीतर करेगा।",
+      "sequences": [
+        {
+          "question": "decision",
+          "tokens": 252,
+          "markers": [
+            23,
+            35,
+            56
+          ],
+          "ids": "acba3113167714c2"
+        },
+        {
+          "question": "risk",
+          "tokens": 216,
+          "markers": [
+            17,
+            23,
+            29,
+            35
+          ],
+          "ids": "951ad5fcf72b3557"
+        },
+        {
+          "question": "review",
+          "tokens": 213,
+          "markers": [
+            20,
+            30
+          ],
+          "ids": "b4dcb03bca56af6d"
+        }
+      ]
+    },
+    {
+      "language": "hi",
+      "rule": "dispute_resolution",
+      "clause": "ग्राहक प्रत्येक चालान का भुगतान पैंतालीस (45) दिनों के भीतर करेगा।",
+      "prompt": "JURISDICTION: India\nPLAYBOOK RULE: dispute_resolution\nREQUIREMENT (EN): Disputes must be resolved by arbitration seated in India under the Arbitration and Conciliation Act, 1996, before a neutral arbitrator, with the seat specified. Exclusive foreign jurisdiction is not acceptable for an Indian contract.\nREQUIREMENT (HI): विवादों का समाधान मध्यस्थता और सुलह अधिनियम, 1996 के अंतर्गत भारत में स्थित मध्यस्थता द्वारा तटस्थ मध्यस्थ के समक्ष किया जाना चाहिए, और स्थान निर्दिष्ट होना चाहिए। भारतीय अनुबंध के लिए अनन्य विदेशी अधिकारक्षेत्र स्वीकार्य नहीं है।\nCLAUSE (Hindi): ग्राहक प्रत्येक चालान का भुगतान पैंतालीस (45) दिनों के भीतर करेगा।",
+      "sequences": [
+        {
+          "question": "decision",
+          "tokens": 253,
+          "markers": [
+            23,
+            35,
+            56
+          ],
+          "ids": "3eab2a4654ca79b4"
+        },
+        {
+          "question": "risk",
+          "tokens": 217,
+          "markers": [
+            17,
+            23,
+            29,
+            35
+          ],
+          "ids": "ad8a0bc55f687d17"
+        },
+        {
+          "question": "review",
+          "tokens": 214,
+          "markers": [
+            20,
+            30
+          ],
+          "ids": "4cc88e9fca7b6281"
+        }
+      ]
+    },
+    {
+      "language": "hi",
+      "rule": "employment_noncompete",
+      "clause": "ग्राहक प्रत्येक चालान का भुगतान पैंतालीस (45) दिनों के भीतर करेगा।",
+      "prompt": "JURISDICTION: India\nPLAYBOOK RULE: employment_noncompete\nREQUIREMENT (EN): Post-employment non-compete restrictions are generally void in India under section 27 of the Indian Contract Act, 1872. The clause must not restrain an employee from lawful employment after termination; confidentiality and IP assignment may survive.\nREQUIREMENT (HI): भारतीय अनुबंध अधिनियम, 1872 की धारा 27 के अंतर्गत सेवा-पश्चात गैर-प्रतिस्पर्धा प्रतिबंध आमतौर पर शून्य हैं। खंड कर्मचारी को समाप्ति के बाद वैध रोजगार से नहीं रोक सकता; गोपनीयता और बौद्धिक संपदा समर्पण लागू रह सकते हैं।\nCLAUSE (Hindi): ग्राहक प्रत्येक चालान का भुगतान पैंतालीस (45) दिनों के भीतर करेगा।",
+      "sequences": [
+        {
+          "question": "decision",
+          "tokens": 277,
+          "markers": [
+            23,
+            35,
+            56
+          ],
+          "ids": "80d4d615a8cbaaf2"
+        },
+        {
+          "question": "risk",
+          "tokens": 241,
+          "markers": [
+            17,
+            23,
+            29,
+            35
+          ],
+          "ids": "276730ad7bda5e15"
+        },
+        {
+          "question": "review",
+          "tokens": 238,
+          "markers": [
+            20,
+            30
+          ],
+          "ids": "fd23861f677b278f"
+        }
+      ]
+    },
+    {
+      "language": "hi-en",
+      "rule": null,
+      "clause": "Customer har invoice ka payment forty-five (45) days ke andar karega.",
+      "prompt": "JURISDICTION: India\nCLAUSE (Hinglish): Customer har invoice ka payment forty-five (45) days ke andar karega.",
+      "sequences": [
+        {
+          "question": "clause_type",
+          "tokens": 204,
+          "markers": [
+            13,
+            32,
+            49,
+            68,
+            88,
+            107,
+            126,
+            142,
+            163
+          ],
+          "ids": "16a9ac703c1226c9"
+        }
+      ]
+    },
+    {
+      "language": "hi-en",
+      "rule": "liability_cap",
+      "clause": "Customer har invoice ka payment forty-five (45) days ke andar karega.",
+      "prompt": "JURISDICTION: India\nPLAYBOOK RULE: liability_cap\nREQUIREMENT (EN): Aggregate liability under the agreement must be capped at the fees paid in the twelve months before the claim. Unlimited liability, and liability for indirect or consequential loss, must not be accepted.\nREQUIREMENT (HI): अनुबंध के अंतर्गत कुल देयता दावे से पहले के बारह महीनों में भुगतान किए गए शुल्क तक सीमित होनी चाहिए। असीमित देयता तथा अप्रत्यक्ष या परिणामी हानि की देयता स्वीकार नहीं की जानी चाहिए।\nCLAUSE (Hinglish): Customer har invoice ka payment forty-five (45) days ke andar karega.",
+      "sequences": [
+        {
+          "question": "decision",
+          "tokens": 232,
+          "markers": [
+            23,
+            35,
+            56
+          ],
+          "ids": "d6342f355d714b48"
+        },
+        {
+          "question": "risk",
+          "tokens": 196,
+          "markers": [
+            17,
+            23,
+            29,
+            35
+          ],
+          "ids": "e25ea8d130b04f15"
+        },
+        {
+          "question": "review",
+          "tokens": 193,
+          "markers": [
+            20,
+            30
+          ],
+          "ids": "773eadab21ba4473"
+        }
+      ]
+    },
+    {
+      "language": "hi-en",
+      "rule": "indemnity",
+      "clause": "Customer har invoice ka payment forty-five (45) days ke andar karega.",
+      "prompt": "JURISDICTION: India\nPLAYBOOK RULE: indemnity\nREQUIREMENT (EN): Indemnity must be mutual, limited to third-party claims arising from the indemnifying party's breach or negligence, and must not require a party to indemnify the other for its own negligence.\nREQUIREMENT (HI): क्षतिपूर्ति पारस्परिक होनी चाहिए, केवल क्षतिपूर्ति देने वाले पक्ष के उल्लंघन या लापरवाही से उत्पन्न तीसरे पक्ष के दावों तक सीमित होनी चाहिए, और किसी पक्ष को दूसरे पक्ष की अपनी लापरवाही के लिए क्षतिपूर्ति करने की आवश्यकता नहीं होनी चाहिए।\nCLAUSE (Hinglish): Customer har invoice ka payment forty-five (45) days ke andar karega.",
+      "sequences": [
+        {
+          "question": "decision",
+          "tokens": 252,
+          "markers": [
+            23,
+            35,
+            56
+          ],
+          "ids": "5567d7afa6e96952"
+        },
+        {
+          "question": "risk",
+          "tokens": 216,
+          "markers": [
+            17,
+            23,
+            29,
+            35
+          ],
+          "ids": "a3e07130a053f3f3"
+        },
+        {
+          "question": "review",
+          "tokens": 213,
+          "markers": [
+            20,
+            30
+          ],
+          "ids": "9627183108f09965"
+        }
+      ]
+    },
+    {
+      "language": "hi-en",
+      "rule": "termination",
+      "clause": "Customer har invoice ka payment forty-five (45) days ke andar karega.",
+      "prompt": "JURISDICTION: India\nPLAYBOOK RULE: termination\nREQUIREMENT (EN): Either party may terminate for convenience on thirty days' written notice. Termination for material breach must allow a thirty-day cure period.\nREQUIREMENT (HI): कोई भी पक्ष तीस दिनों के लिखित नोटिस पर सुविधा के लिए अनुबंध समाप्त कर सकता है। गंभीर उल्लंघन के लिए समाप्ति में तीस दिनों की सुधार अवधि दी जानी चाहिए।\nCLAUSE (Hinglish): Customer har invoice ka payment forty-five (45) days ke andar karega.",
+      "sequences": [
+        {
+          "question": "decision",
+          "tokens": 210,
+          "markers": [
+            23,
+            35,
+            56
+          ],
+          "ids": "7f8c935ddcf172f0"
+        },
+        {
+          "question": "risk",
+          "tokens": 174,
+          "markers": [
+            17,
+            23,
+            29,
+            35
+          ],
+          "ids": "7f6a3452893f9a75"
+        },
+        {
+          "question": "review",
+          "tokens": 171,
+          "markers": [
+            20,
+            30
+          ],
+          "ids": "53261c767561213f"
+        }
+      ]
+    },
+    {
+      "language": "hi-en",
+      "rule": "payment",
+      "clause": "Customer har invoice ka payment forty-five (45) days ke andar karega.",
+      "prompt": "JURISDICTION: India\nPLAYBOOK RULE: payment\nREQUIREMENT (EN): Undisputed invoices must be paid within forty-five days of receipt. Late-payment interest must not exceed the contractual rate, and payment must not be conditional on unrelated obligations.\nREQUIREMENT (HI): अविवादित चालान प्राप्ति के पैंतालीस दिनों के भीतर भुगतान किए जाने चाहिए। विलंब भुगतान ब्याज संविदात्मक दर से अधिक नहीं होना चाहिए, और भुगतान को असंबंधित दायित्वों पर निर्भर नहीं बनाया जाना चाहिए।\nCLAUSE (Hinglish): Customer har invoice ka payment forty-five (45) days ke andar karega.",
+      "sequences": [
+        {
+          "question": "decision",
+          "tokens": 235,
+          "markers": [
+            23,
+            35,
+            56
+          ],
+          "ids": "a1614bf672a64082"
+        },
+        {
+          "question": "risk",
+          "tokens": 199,
+          "markers": [
+            17,
+            23,
+            29,
+            35
+          ],
+          "ids": "c049876841755e75"
+        },
+        {
+          "question": "review",
+          "tokens": 196,
+          "markers": [
+            20,
+            30
+          ],
+          "ids": "b378a5f4772134c3"
+        }
+      ]
+    },
+    {
+      "language": "hi-en",
+      "rule": "data_protection",
+      "clause": "Customer har invoice ka payment forty-five (45) days ke andar karega.",
+      "prompt": "JURISDICTION: India\nPLAYBOOK RULE: data_protection\nREQUIREMENT (EN): Processing of personal data must comply with the Digital Personal Data Protection Act, 2023. The clause must state the purpose, require valid consent where applicable, provide grievance redressal, and require breach notification without undue delay.\nREQUIREMENT (HI): व्यक्तिगत डेटा का प्रसंस्करण डिजिटल व्यक्तिगत डेटा संरक्षण अधिनियम, 2023 के अनुरूप होना चाहिए। खंड में उद्देश्य स्पष्ट होना चाहिए, जहाँ लागू हो वैध सहमति आवश्यक होनी चाहिए, शिकायत निवारण उपलब्ध होना चाहिए, और बिना अनुचित देरी के उल्लंघन की सूचना देना आवश्यक होना चाहिए।\nCLAUSE (Hinglish): Customer har invoice ka payment forty-five (45) days ke andar karega.",
+      "sequences": [
+        {
+          "question": "decision",
+          "tokens": 269,
+          "markers": [
+            23,
+            35,
+            56
+          ],
+          "ids": "fba63722f71f31f9"
+        },
+        {
+          "question": "risk",
+          "tokens": 233,
+          "markers": [
+            17,
+            23,
+            29,
+            35
+          ],
+          "ids": "ad1093baa3d4bdba"
+        },
+        {
+          "question": "review",
+          "tokens": 230,
+          "markers": [
+            20,
+            30
+          ],
+          "ids": "50cae679b6b03bb4"
+        }
+      ]
+    },
+    {
+      "language": "hi-en",
+      "rule": "ip_ownership",
+      "clause": "Customer har invoice ka payment forty-five (45) days ke andar karega.",
+      "prompt": "JURISDICTION: India\nPLAYBOOK RULE: ip_ownership\nREQUIREMENT (EN): Customer must own all deliverables and work product created specifically for it. Supplier may retain pre-existing materials and a licence to reuse generic know-how, but not ownership of Customer-specific deliverables.\nREQUIREMENT (HI): ग्राहक को उसके लिए विशेष रूप से तैयार किए गए सभी डिलिवरेबल्स और कार्य-उत्पाद का स्वामित्व होना चाहिए। आपूर्तिकर्ता पूर्व-विद्यमान सामग्री और सामान्य जानकारी के पुनः उपयोग का लाइसेंस रख सकता है, लेकिन ग्राहक-विशिष्ट डिलिवरेबल्स का स्वामित्व नहीं।\nCLAUSE (Hinglish): Customer har invoice ka payment forty-five (45) days ke andar karega.",
+      "sequences": [
+        {
+          "question": "decision",
+          "tokens": 247,
+          "markers": [
+            23,
+            35,
+            56
+          ],
+          "ids": "5bb117e06bf2292e"
+        },
+        {
+          "question": "risk",
+          "tokens": 211,
+          "markers": [
+            17,
+            23,
+            29,
+            35
+          ],
+          "ids": "f290a5377f63b27d"
+        },
+        {
+          "question": "review",
+          "tokens": 208,
+          "markers": [
+            20,
+            30
+          ],
+          "ids": "9836357eed1aeb57"
+        }
+      ]
+    },
+    {
+      "language": "hi-en",
+      "rule": "dispute_resolution",
+      "clause": "Customer har invoice ka payment forty-five (45) days ke andar karega.",
+      "prompt": "JURISDICTION: India\nPLAYBOOK RULE: dispute_resolution\nREQUIREMENT (EN): Disputes must be resolved by arbitration seated in India under the Arbitration and Conciliation Act, 1996, before a neutral arbitrator, with the seat specified. Exclusive foreign jurisdiction is not acceptable for an Indian contract.\nREQUIREMENT (HI): विवादों का समाधान मध्यस्थता और सुलह अधिनियम, 1996 के अंतर्गत भारत में स्थित मध्यस्थता द्वारा तटस्थ मध्यस्थ के समक्ष किया जाना चाहिए, और स्थान निर्दिष्ट होना चाहिए। भारतीय अनुबंध के लिए अनन्य विदेशी अधिकारक्षेत्र स्वीकार्य नहीं है।\nCLAUSE (Hinglish): Customer har invoice ka payment forty-five (45) days ke andar karega.",
+      "sequences": [
+        {
+          "question": "decision",
+          "tokens": 248,
+          "markers": [
+            23,
+            35,
+            56
+          ],
+          "ids": "919fd05be58f3ea4"
+        },
+        {
+          "question": "risk",
+          "tokens": 212,
+          "markers": [
+            17,
+            23,
+            29,
+            35
+          ],
+          "ids": "454181ca6e61c3bd"
+        },
+        {
+          "question": "review",
+          "tokens": 209,
+          "markers": [
+            20,
+            30
+          ],
+          "ids": "26a7b80438404dc3"
+        }
+      ]
+    },
+    {
+      "language": "hi-en",
+      "rule": "employment_noncompete",
+      "clause": "Customer har invoice ka payment forty-five (45) days ke andar karega.",
+      "prompt": "JURISDICTION: India\nPLAYBOOK RULE: employment_noncompete\nREQUIREMENT (EN): Post-employment non-compete restrictions are generally void in India under section 27 of the Indian Contract Act, 1872. The clause must not restrain an employee from lawful employment after termination; confidentiality and IP assignment may survive.\nREQUIREMENT (HI): भारतीय अनुबंध अधिनियम, 1872 की धारा 27 के अंतर्गत सेवा-पश्चात गैर-प्रतिस्पर्धा प्रतिबंध आमतौर पर शून्य हैं। खंड कर्मचारी को समाप्ति के बाद वैध रोजगार से नहीं रोक सकता; गोपनीयता और बौद्धिक संपदा समर्पण लागू रह सकते हैं।\nCLAUSE (Hinglish): Customer har invoice ka payment forty-five (45) days ke andar karega.",
+      "sequences": [
+        {
+          "question": "decision",
+          "tokens": 272,
+          "markers": [
+            23,
+            35,
+            56
+          ],
+          "ids": "bbbe135cd2ead57e"
+        },
+        {
+          "question": "risk",
+          "tokens": 236,
+          "markers": [
+            17,
+            23,
+            29,
+            35
+          ],
+          "ids": "393334d0e0ea820f"
+        },
+        {
+          "question": "review",
+          "tokens": 233,
+          "markers": [
+            20,
+            30
+          ],
+          "ids": "ea2ac971a680dee5"
+        }
+      ]
+    },
+    {
+      "language": "en",
+      "rule": null,
+      "clause": "Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. ",
+      "prompt": "JURISDICTION: India\nCLAUSE (English): Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. ",
+      "sequences": [
+        {
+          "question": "clause_type",
+          "tokens": 1024,
+          "markers": [
+            13,
+            32,
+            49,
+            68,
+            88,
+            107,
+            126,
+            142,
+            163
+          ],
+          "ids": "5b7a28bf43ae7709"
+        }
+      ]
+    },
+    {
+      "language": "en",
+      "rule": "liability_cap",
+      "clause": "Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. ",
+      "prompt": "JURISDICTION: India\nPLAYBOOK RULE: liability_cap\nREQUIREMENT (EN): Aggregate liability under the agreement must be capped at the fees paid in the twelve months before the claim. Unlimited liability, and liability for indirect or consequential loss, must not be accepted.\nREQUIREMENT (HI): अनुबंध के अंतर्गत कुल देयता दावे से पहले के बारह महीनों में भुगतान किए गए शुल्क तक सीमित होनी चाहिए। असीमित देयता तथा अप्रत्यक्ष या परिणामी हानि की देयता स्वीकार नहीं की जानी चाहिए।\nCLAUSE (English): Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. Customer shall pay each invoice on time. ",
+      "sequences": [
+        {
+          "question": "decision",
+          "tokens": 1024,
+          "markers": [
+            23,
+            35,
+            56
+          ],
+          "ids": "4f4ae201d017dd2a"
+        },
+        {
+          "question": "risk",
+          "tokens": 1024,
+          "markers": [
+            17,
+            23,
+            29,
+            35
+          ],
+          "ids": "4caec5b7e01fbd81"
+        },
+        {
+          "question": "review",
+          "tokens": 1024,
+          "markers": [
+            20,
+            30
+          ],
+          "ids": "44519cc99cd2f63e"
+        }
+      ]
+    }
+  ]
+}

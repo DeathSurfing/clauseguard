@@ -159,6 +159,8 @@ export interface Rule {
   id: string;
   title: string;
   issue: string;
+  /** Title of the clause type the rule runs on. Absent in older snapshots. */
+  clauseType?: string;
   basis: string;
   severity: Risk;
   /** Risk the rule assigns to each model decision. */
@@ -187,8 +189,28 @@ export type PlaybookRef = Pick<
   "version" | "jurisdiction" | "disclaimer"
 >;
 
+/**
+ * `covered`: at least one rule applies. `not_covered`: the clause is about
+ * something no rule covers, which is not an acceptance. `uncertain`: the model
+ * could not settle on a type, so a lawyer must read the clause.
+ */
+export type ClauseTypeStatus = "covered" | "not_covered" | "uncertain";
+
+export interface ClauseTyping {
+  status: ClauseTypeStatus;
+  /** The most likely type. */
+  id: string;
+  title: string;
+  /** Probability of that type: a model score, not accuracy. */
+  confidence: number;
+  /** Types whose rules ran, most likely first. */
+  matched: { id: string; title: string; probability: number }[];
+}
+
 export interface ClauseGroup {
   clause: Clause;
+  /** Null for reviews made before clause types, and when the rules were named. */
+  clauseType: ClauseTyping | null;
   findings: Finding[];
 }
 

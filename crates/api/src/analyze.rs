@@ -25,7 +25,7 @@ use crate::{
     audit::{self, AuditProgress, AuditRequest},
     documents::routes::{
         docx_attachment, export_filename, findings_from_response, group_findings, pdf_attachment,
-        pdf_export_filename, ClauseFindings,
+        pdf_export_filename, types_from_response, ClauseFindings,
     },
     extract::{self, extract_document, validate_docx, DocumentKind, UploadedFile},
     jobs::{JobProgress, JobView},
@@ -211,8 +211,9 @@ pub(crate) fn analyze_blocking(
         model: response.model.clone(),
         playbook_version: state.playbook.version,
     };
+    let types = types_from_response(&response, &clause_ids);
     let findings = findings_from_response(response, &clause_ids);
-    let clauses = group_findings(extracted.clauses, &findings);
+    let clauses = group_findings(extracted.clauses, &types, &findings);
 
     Ok(AnalyzeResponse { document, clauses })
 }

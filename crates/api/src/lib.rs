@@ -1,6 +1,7 @@
 pub mod analyze;
 pub mod api;
 pub mod audit;
+pub mod clause_type;
 pub mod config;
 pub mod documents;
 pub mod extract;
@@ -74,6 +75,7 @@ pub fn build_app(state: AppState) -> Router {
             get(analyze::analyze_job).delete(analyze::analyze_cancel),
         )
         .route("/v1/analyze/local/prepare", post(local::prepare))
+        .route("/v1/analyze/local/route", post(local::route))
         .route("/v1/analyze/local/complete", post(local::complete))
         .route("/v1/analyze", post(analyze::analyze))
         .route("/v1/export.docx", post(analyze::export_docx))
@@ -118,6 +120,9 @@ pub async fn run() -> Result<()> {
     let questions = playbook
         .build_questions()
         .context("build typed-decision questions")?;
+    let type_questions = playbook
+        .build_type_questions()
+        .context("build clause-type question")?;
 
     let (inference, model_error) = match config.inference_backend {
         InferenceBackend::Fake => {
@@ -169,6 +174,7 @@ pub async fn run() -> Result<()> {
         inference,
         playbook: Arc::new(playbook),
         questions: Arc::new(questions),
+        type_questions: Arc::new(type_questions),
         config: Arc::new(config),
         documents: Arc::new(DocumentStore::new()),
         jobs: Arc::new(JobStore::new()),
@@ -223,6 +229,7 @@ fn load_engine(config: &Config) -> Result<Arc<LayaEngine>> {
             config.model_dir.display()
         );
     }
+    crate::inference::validate_tokenizer_file(&config.model_dir)?;
 
     let execution_provider = match config.device.as_str() {
         "cuda" | "gpu" => LayaExecutionProvider::Cuda,

@@ -38,7 +38,8 @@ export default defineConfig({
       timeout: 120_000,
       env: {
         NEXT_PUBLIC_USE_MOCK: "false",
-        NEXT_PUBLIC_LOCAL_INFERENCE: "false",
+        // The tests decide per page whether the browser has WebGPU.
+        NEXT_PUBLIC_LOCAL_INFERENCE: "true",
         API_ORIGIN: "http://127.0.0.1:18080",
       },
     },

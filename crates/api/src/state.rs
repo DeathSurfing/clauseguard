@@ -17,6 +17,8 @@ pub struct AppState {
     pub inference: Option<Arc<dyn Inference>>,
     pub playbook: Arc<Playbook>,
     pub questions: Arc<QuestionSet>,
+    /// The single question of the clause-type step.
+    pub type_questions: Arc<QuestionSet>,
     pub config: Arc<Config>,
     pub documents: Arc<DocumentStore>,
     /// Long analyses run off the request thread; the browser polls this table.

@@ -1,5 +1,6 @@
 import type {
   Citation,
+  ClauseTypeStatus,
   Decision,
   DocumentKind,
   Language,
@@ -83,8 +84,21 @@ export interface ApiFinding {
   citations: Citation[];
 }
 
+export interface ApiClauseTyping {
+  status: ClauseTypeStatus;
+  id: string;
+  title: string;
+  confidence: number;
+  matched: { id: string; title: string; probability: number }[];
+  requires_review: boolean;
+}
+
 export interface ApiClauseFindings {
   clause: ApiClause;
+  /** Null when the caller named the rules, so no type was asked for. */
+  clause_type: ApiClauseTyping | null;
+  /** True when the type is uncertain or any finding needs a lawyer. */
+  requires_review: boolean;
   findings: ApiFinding[];
 }
 
@@ -104,7 +118,7 @@ export interface ApiAnalyzeResponse {
   clauses: ApiClauseFindings[];
 }
 
-/** Response of `POST /v1/analyze/local/prepare`. */
+/** One stage of model input for the browser to run. */
 export interface ApiLocalBatch {
   count: number;
   sequence_length: number;
@@ -119,10 +133,14 @@ export interface ApiLocalBatch {
   marker_counts: number[];
 }
 
-export interface ApiLocalPrepareResponse {
+/** Response of `POST /v1/analyze/local/prepare` and `/v1/analyze/local/route`. */
+export interface ApiLocalStage {
   batch_id: string;
+  /** `clause_type` logits go to `/route`; `rules` logits go to `/complete`. */
+  stage: "clause_type" | "rules";
   document: ApiAnalyzeDocument;
-  batch: ApiLocalBatch;
+  /** Null when no rule applies; complete the stage with empty logits. */
+  batch: ApiLocalBatch | null;
 }
 
 /** Response of `POST /v1/analyze/jobs`: 202 with a job to poll. */
@@ -136,8 +154,12 @@ export type ApiAnalyzeJobStatus =
   | "failed"
   | "cancelled";
 
-/** One clause-by-rule checkpoint. Clause and rule are 1-based. */
+/**
+ * One checkpoint before a model call. Clause and rule are 1-based. `total` is an
+ * estimate until the `rules` phase, when the rules that apply are known.
+ */
 export interface ApiAnalyzeJobProgress {
+  phase: "classify" | "rules";
   clause: number;
   clauses: number;
   rule: number;
@@ -165,6 +187,7 @@ export interface ApiRule {
   id: string;
   title: string;
   issue: string;
+  clause_type: string;
   basis: string;
   severity: Risk;
   risk: Record<Decision, Risk>;
@@ -180,6 +203,7 @@ export interface ApiPlaybook {
   supported_languages: Language[];
   language_labels: Record<string, string>;
   disclaimer: string;
+  clause_types: { options: { id: string; title: string }[] };
   rules: ApiRule[];
 }
 

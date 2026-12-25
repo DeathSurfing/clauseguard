@@ -18,7 +18,7 @@ use std::{
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::audit::AuditProgress;
+use crate::audit::{AuditPhase, AuditProgress};
 
 /// How long a finished or abandoned job stays readable. The browser polls
 /// immediately, so this is only a safety net against leaked memory.
@@ -39,6 +39,7 @@ pub enum JobStatus {
 
 #[derive(Debug, Clone, Copy, Default, Serialize)]
 pub struct JobProgress {
+    pub phase: AuditPhase,
     pub clause: usize,
     pub clauses: usize,
     pub rule: usize,
@@ -50,6 +51,7 @@ pub struct JobProgress {
 impl JobProgress {
     pub fn from_audit(progress: AuditProgress) -> Self {
         Self {
+            phase: progress.phase,
             clause: progress.clause,
             clauses: progress.clauses,
             rule: progress.rule,
@@ -119,7 +121,10 @@ impl JobStore {
     pub fn succeed(&self, job_id: Uuid, result: serde_json::Value) {
         if let Some(job) = self.lock().get_mut(&job_id) {
             if job.status == JobStatus::Running {
-                job.progress.done = job.progress.total;
+                // The last checkpoint comes before the last model call. The total
+                // is only an estimate until rules run, and sometimes none do.
+                job.progress.done += 1;
+                job.progress.total = job.progress.done;
                 job.result = Some(result);
                 job.status = JobStatus::Succeeded;
             }
@@ -179,5 +184,28 @@ impl JobStore {
         self.jobs
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{JobProgress, JobStore};
+
+    #[test]
+    fn a_finished_job_reports_the_calls_it_made() {
+        let jobs = JobStore::new();
+        let (id, _) = jobs.create();
+        // Two clauses were typed and no rule applied to either.
+        jobs.set_progress(
+            id,
+            JobProgress {
+                done: 1,
+                total: 4,
+                ..JobProgress::default()
+            },
+        );
+        jobs.succeed(id, serde_json::Value::Null);
+        let progress = jobs.view(id).expect("job").progress;
+        assert_eq!((progress.done, progress.total), (2, 2));
     }
 }

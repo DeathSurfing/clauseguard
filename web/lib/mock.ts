@@ -5,6 +5,7 @@ import type {
   AuditJob,
   Clause,
   ClauseGroup,
+  ClauseTyping,
   Decision,
   Document,
   Finding,
@@ -18,7 +19,8 @@ import type {
 /**
  * In-memory mock of the ClauseGuard API. Fixture data is realistic enough to
  * exercise the review states: accept, redline, escalate, an edited replacement,
- * and two rules redlining one clause with different fallbacks.
+ * two rules redlining one clause with different fallbacks, a clause no rule
+ * covers, and a clause of uncertain type.
  */
 
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
@@ -105,11 +107,46 @@ function makeFinding(jobId: string, seed: FindingSeed): Finding {
   };
 }
 
-function buildGroups(clauses: Clause[], findings: Finding[]): ClauseGroup[] {
-  return clauses.map((clause) => ({
-    clause,
-    findings: findings.filter((finding) => finding.clauseId === clause.id),
-  }));
+/** The types of the rules that ran, sharing one plausible confidence. */
+function typingFor(findings: Finding[], uncertain: boolean): ClauseTyping {
+  const confidence = uncertain ? 0.31 : 0.93;
+  const matched = findings.map((finding) => {
+    const title =
+      MOCK_RULE_BY_ID.get(finding.ruleId)?.clauseType ?? finding.issue;
+    return {
+      id: finding.issue,
+      title,
+      probability: confidence / findings.length,
+    };
+  });
+  const top = matched[0];
+  return {
+    status: uncertain ? "uncertain" : top ? "covered" : "not_covered",
+    id: top?.id ?? "other",
+    title: top?.title ?? "Not covered",
+    confidence: top?.probability ?? confidence,
+    matched,
+  };
+}
+
+function buildGroups(
+  clauses: Clause[],
+  findings: Finding[],
+  uncertainOrdinals: number[] = [],
+): ClauseGroup[] {
+  return clauses.map((clause) => {
+    const own = findings.filter((finding) => finding.clauseId === clause.id);
+    return {
+      clause,
+      clauseType: typingFor(own, uncertainOrdinals.includes(clause.ordinal)),
+      findings: own,
+    };
+  });
+}
+
+/** One check for each clause's type, then one for each rule that ran. */
+function modelChecks(clauses: number, findings: number): number {
+  return clauses + findings;
 }
 
 // ---------------------------------------------------------------------------
@@ -176,21 +213,14 @@ const vendorClauses = makeClauses(VENDOR_ID, "en", [
     anchors: ["p[22]"],
     headingAnchors: ["p[21]"],
   },
+  {
+    ordinal: 9,
+    title: "Continuing arrangement",
+    text: "The arrangement described in Annexure C shall continue on the same footing, and any adjustment falling due under it shall be dealt with as the parties have customarily done.",
+    anchors: ["p[24]"],
+    headingAnchors: ["p[23]"],
+  },
 ]);
-
-const vendorJob: AuditJob = {
-  id: VENDOR_JOB_ID,
-  documentId: VENDOR_ID,
-  kind: "audit",
-  status: "succeeded",
-  rules: MOCK_PLAYBOOK.rules.map((rule) => rule.id),
-  totalSteps: vendorClauses.length * MOCK_PLAYBOOK.rules.length,
-  doneSteps: vendorClauses.length * MOCK_PLAYBOOK.rules.length,
-  errorCode: null,
-  errorMessage: null,
-  startedAt: iso(26 * HOUR),
-  finishedAt: iso(26 * HOUR - 4 * 60_000),
-};
 
 const vendorFindings: Finding[] = [
   // Two rules propose different whole-clause replacements for clause 1: the
@@ -244,7 +274,29 @@ const vendorFindings: Finding[] = [
     decision: "accept",
     confidence: 0.94,
   }),
+  // The type of clause 9 is uncertain. The likeliest rule still ran and says
+  // accept, and the clause stays flagged all the same.
+  makeFinding(VENDOR_JOB_ID, {
+    clause: clauseAt(vendorClauses, 9),
+    ruleId: "payment",
+    decision: "accept",
+    confidence: 0.58,
+  }),
 ];
+
+const vendorJob: AuditJob = {
+  id: VENDOR_JOB_ID,
+  documentId: VENDOR_ID,
+  kind: "audit",
+  status: "succeeded",
+  rules: MOCK_PLAYBOOK.rules.map((rule) => rule.id),
+  totalSteps: modelChecks(vendorClauses.length, vendorFindings.length),
+  doneSteps: modelChecks(vendorClauses.length, vendorFindings.length),
+  errorCode: null,
+  errorMessage: null,
+  startedAt: iso(26 * HOUR),
+  finishedAt: iso(26 * HOUR - 4 * 60_000),
+};
 
 const vendorDocument: Document = {
   id: VENDOR_ID,
@@ -315,20 +367,6 @@ const employmentClauses = makeClauses(EMPLOYMENT_ID, "en", [
   },
 ]);
 
-const employmentJob: AuditJob = {
-  id: EMPLOYMENT_JOB_ID,
-  documentId: EMPLOYMENT_ID,
-  kind: "audit",
-  status: "succeeded",
-  rules: MOCK_PLAYBOOK.rules.map((rule) => rule.id),
-  totalSteps: employmentClauses.length * MOCK_PLAYBOOK.rules.length,
-  doneSteps: employmentClauses.length * MOCK_PLAYBOOK.rules.length,
-  errorCode: null,
-  errorMessage: null,
-  startedAt: iso(3 * HOUR),
-  finishedAt: iso(3 * HOUR - 2 * 60_000),
-};
-
 const employmentFindings: Finding[] = [
   makeFinding(EMPLOYMENT_JOB_ID, {
     clause: clauseAt(employmentClauses, 2),
@@ -363,6 +401,20 @@ const employmentFindings: Finding[] = [
     confidence: 0.64,
   }),
 ];
+
+const employmentJob: AuditJob = {
+  id: EMPLOYMENT_JOB_ID,
+  documentId: EMPLOYMENT_ID,
+  kind: "audit",
+  status: "succeeded",
+  rules: MOCK_PLAYBOOK.rules.map((rule) => rule.id),
+  totalSteps: modelChecks(employmentClauses.length, employmentFindings.length),
+  doneSteps: modelChecks(employmentClauses.length, employmentFindings.length),
+  errorCode: null,
+  errorMessage: null,
+  startedAt: iso(3 * HOUR),
+  finishedAt: iso(3 * HOUR - 2 * 60_000),
+};
 
 const employmentDocument: Document = {
   id: EMPLOYMENT_ID,
@@ -408,7 +460,7 @@ const store: MockStore = {
         model: "fake-inference",
         playbook: PLAYBOOK_REF,
         rules: MOCK_PLAYBOOK.rules,
-        groups: buildGroups(vendorClauses, vendorFindings),
+        groups: buildGroups(vendorClauses, vendorFindings, [9]),
       },
     ],
     [
@@ -553,7 +605,10 @@ export async function mockUploadDocument(file: File): Promise<Document> {
     kind: "audit",
     status: "queued",
     rules: MOCK_PLAYBOOK.rules.map((rule) => rule.id),
-    totalSteps: Math.max(1, source.groups.length * MOCK_PLAYBOOK.rules.length),
+    totalSteps: modelChecks(
+      source.groups.length,
+      source.groups.flatMap((group) => group.findings).length,
+    ),
     doneSteps: 0,
     errorCode: null,
     errorMessage: null,

@@ -45,6 +45,27 @@ export function hasUnresolvedConflict(group: ClauseGroup): boolean {
   return redlineCandidates(group).length > 1;
 }
 
+/** The model could not tell what the clause is about, so a lawyer must read it. */
+export function hasUncertainType(group: ClauseGroup): boolean {
+  return group.clauseType?.status === "uncertain";
+}
+
+/** No playbook rule covers the clause. It was not checked, so not accepted. */
+export function isNotCovered(group: ClauseGroup): boolean {
+  return group.clauseType?.status === "not_covered";
+}
+
+/**
+ * Only a clause with findings can be decided. One without them was never
+ * checked against a rule, so counting it as decided would hide it.
+ */
+export function isDecided(group: ClauseGroup): boolean {
+  return (
+    group.findings.length > 0 &&
+    group.findings.every((finding) => finding.status !== "open")
+  );
+}
+
 /** First finding the keyboard/primary action should target. */
 export function primaryOpenFinding(group: ClauseGroup): Finding | null {
   return group.findings.find((finding) => finding.status === "open") ?? null;
@@ -123,6 +144,11 @@ export function withResolvedConflict(
 
 export interface ReviewSummary {
   clauseCount: number;
+  /** Clauses with at least one finding to decide. */
+  checkedCount: number;
+  decidedCount: number;
+  uncertainCount: number;
+  notCoveredCount: number;
   findingCount: number;
   openCount: number;
   acceptedCount: number;
@@ -142,6 +168,11 @@ export function summarizeReview(payload: ReviewPayload): ReviewSummary {
 
   return {
     clauseCount: payload.groups.length,
+    checkedCount: payload.groups.filter((group) => group.findings.length > 0)
+      .length,
+    decidedCount: payload.groups.filter(isDecided).length,
+    uncertainCount: payload.groups.filter(hasUncertainType).length,
+    notCoveredCount: payload.groups.filter(isNotCovered).length,
     findingCount: findings.length,
     openCount: counts("open"),
     acceptedCount: counts("accepted"),
@@ -169,6 +200,7 @@ export type ReviewFilter =
   | "open"
   | "redlines"
   | "escalated"
+  | "not-covered"
   | "conflicts"
   | "low-confidence";
 
@@ -177,6 +209,7 @@ export const REVIEW_FILTERS: { value: ReviewFilter; label: string }[] = [
   { value: "open", label: "Open" },
   { value: "redlines", label: "Redlines" },
   { value: "escalated", label: "Escalated" },
+  { value: "not-covered", label: "Not covered" },
   { value: "conflicts", label: "Conflicts" },
   { value: "low-confidence", label: "Low confidence" },
 ];
@@ -193,10 +226,15 @@ export function matchesFilter(
     case "redlines":
       return group.findings.some((finding) => finding.decision === "redline");
     case "escalated":
-      return group.findings.some(
-        (finding) =>
-          finding.decision === "escalate" || finding.requiresReview,
+      return (
+        hasUncertainType(group) ||
+        group.findings.some(
+          (finding) =>
+            finding.decision === "escalate" || finding.requiresReview,
+        )
       );
+    case "not-covered":
+      return isNotCovered(group);
     case "conflicts":
       return hasUnresolvedConflict(group);
     case "low-confidence":

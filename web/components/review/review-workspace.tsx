@@ -315,9 +315,6 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
     selectClause(firstConflict.clause.id, "findings");
   };
 
-  const decidedCount = groups.filter((group) =>
-    group.findings.every((finding) => finding.status !== "open"),
-  ).length;
   const nextOpen = findNextOpen();
 
   useEffect(() => {
@@ -668,7 +665,9 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
       <div className="rounded-lg border border-line bg-panel px-4 py-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs font-medium text-ink">
-            {decidedCount} of {plural(summary.clauseCount, "clause")} decided
+            {summary.checkedCount === 0
+              ? "No clause has a finding to decide"
+              : `${summary.decidedCount} of ${plural(summary.checkedCount, "clause")} decided`}
           </p>
           {nextOpen ? (
             <Button
@@ -688,18 +687,47 @@ export function ReviewWorkspace({ documentId }: { documentId: string }) {
           ) : null}
         </div>
         <Progress
-          value={decidedCount}
-          max={summary.clauseCount}
+          value={summary.decidedCount}
+          max={Math.max(1, summary.checkedCount)}
           label="Review progress"
           className="mt-2 h-1.5"
         />
         <p className="mt-1.5 text-xs tabular-nums text-muted">
-          {summary.openCount === 0
-            ? "All findings decided"
-            : `${plural(summary.openCount, "finding")} open`}
+          {summary.findingCount === 0
+            ? "No findings"
+            : summary.openCount === 0
+              ? "All findings decided"
+              : `${plural(summary.openCount, "finding")} open`}
           {" · "}
           {plural(summary.acceptedRedlines, "accepted redline")}
         </p>
+        {summary.uncertainCount + summary.notCoveredCount > 0 ? (
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            {summary.uncertainCount > 0 ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                className="h-7 text-risk-medium"
+                onClick={() => changeFilter("escalated")}
+              >
+                <TriangleAlert aria-hidden className="size-3.5" />
+                {plural(summary.uncertainCount, "clause")} of uncertain type:
+                lawyer review needed
+              </Button>
+            ) : null}
+            {summary.notCoveredCount > 0 ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                className="h-7"
+                onClick={() => changeFilter("not-covered")}
+              >
+                {plural(summary.notCoveredCount, "clause")} not covered by the
+                playbook
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       <div className="xl:hidden">

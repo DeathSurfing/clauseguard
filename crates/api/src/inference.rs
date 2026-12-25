@@ -1,12 +1,16 @@
+use std::path::Path;
 use std::sync::Arc;
 
-use laya::{LayaEngine, LayaResult, LongOptions, QuestionSet};
+use anyhow::Context;
+use laya::{Answer, LayaEngine, LayaResult, LongOptions, Question, QuestionSet};
 use thiserror::Error;
 use tracing::warn;
 
-use crate::playbook::OutputContract;
+use crate::playbook::{OutputContract, CLAUSE_TYPE_ID};
 
-const LONG_CLAUSE_CHARS: usize = 2_500;
+/// Above this the server scans a clause in windows. The on-device path cannot,
+/// so it hands such documents back to the server.
+pub(crate) const LONG_CLAUSE_CHARS: usize = 2_500;
 const FAKE_MODEL_NAME: &str = "fake-inference";
 
 /// One model verdict on one clause under one rule, with the model's own
@@ -35,6 +39,14 @@ pub enum InferenceError {
 /// playbook questions for a clause implements it, so the runner never names a
 /// checkpoint to run.
 pub trait Inference: Send + Sync {
+    /// Probability of each clause type, in the order the question lists them.
+    fn classify(
+        &self,
+        prompt: &str,
+        questions: &QuestionSet,
+        clause: &str,
+    ) -> Result<Vec<(String, f64)>, InferenceError>;
+
     fn predict(
         &self,
         prompt: &str,
@@ -43,6 +55,41 @@ pub trait Inference: Send + Sync {
     ) -> Result<ModelAnswer, InferenceError>;
 
     fn model_name(&self) -> &str;
+}
+
+/// Reject a `tokenizer.json` with baked-in truncation or padding.
+///
+/// Python's `PreTrainedTokenizerFast` mutates the underlying Rust tokenizer
+/// when called with `truncation=True, max_length=48` (which upstream `laya`
+/// does for option descriptions) and writes that state into `tokenizer.json`
+/// on `save_pretrained()`. Python ignores it on later non-truncating calls,
+/// but `laya-rust`'s `HfTokenizer` applies it to every prompt and silently
+/// chops off contract clauses.
+pub(crate) fn validate_tokenizer_file(model_dir: &Path) -> anyhow::Result<()> {
+    let path = model_dir.join("tokenizer").join("tokenizer.json");
+    if !path.is_file() {
+        return Ok(());
+    }
+    let raw = std::fs::read_to_string(&path)
+        .with_context(|| format!("read tokenizer {}", path.display()))?;
+    let spec: serde_json::Value = serde_json::from_str(&raw)
+        .with_context(|| format!("parse tokenizer {}", path.display()))?;
+    if let Some(truncation) = spec.get("truncation").filter(|value| !value.is_null()) {
+        anyhow::bail!(
+            "{} has truncation enabled ({truncation}); laya-rust applies it to every prompt \
+             and silently cuts off contract clauses. Re-export with cgtrain.export or set \
+             \"truncation\": null.",
+            path.display()
+        );
+    }
+    if let Some(padding) = spec.get("padding").filter(|value| !value.is_null()) {
+        anyhow::bail!(
+            "{} has padding enabled ({padding}); set \"padding\": null so laya-rust collates \
+             sequences cleanly.",
+            path.display()
+        );
+    }
+    Ok(())
 }
 
 /// The real backend: an exported Laya ONNX engine plus the output contract
@@ -65,23 +112,42 @@ impl LayaInference {
             label: label.into(),
         }
     }
+
+    fn ask(
+        &self,
+        prompt: &str,
+        questions: &QuestionSet,
+        clause: &str,
+    ) -> Result<LayaResult, InferenceError> {
+        if clause.chars().count() > LONG_CLAUSE_CHARS {
+            self.engine
+                .predict_long(prompt, questions, &LongOptions::new())
+        } else {
+            self.engine.predict(prompt, questions)
+        }
+        .map_err(|error| InferenceError::Laya(error.to_string()))
+    }
 }
 
 impl Inference for LayaInference {
+    fn classify(
+        &self,
+        prompt: &str,
+        questions: &QuestionSet,
+        clause: &str,
+    ) -> Result<Vec<(String, f64)>, InferenceError> {
+        let result = self.ask(prompt, questions, clause)?;
+        type_probabilities(result.get(CLAUSE_TYPE_ID))
+    }
+
     fn predict(
         &self,
         prompt: &str,
         questions: &QuestionSet,
         clause: &str,
     ) -> Result<ModelAnswer, InferenceError> {
-        let result = if clause.chars().count() > LONG_CLAUSE_CHARS {
-            self.engine
-                .predict_long(prompt, questions, &LongOptions::new())
-        } else {
-            self.engine.predict(prompt, questions)
-        }
-        .map_err(|error| InferenceError::Laya(error.to_string()))?;
-        answer_from_result(&result, &self.contract)
+        let result = self.ask(prompt, questions, clause)?;
+        model_answer(|id| result.get(id), &self.contract)
     }
 
     fn model_name(&self) -> &str {
@@ -89,15 +155,28 @@ impl Inference for LayaInference {
     }
 }
 
-/// Map the engine's typed answers onto [`ModelAnswer`]. A decision label
+pub(crate) fn type_probabilities(
+    answer: Option<&Answer>,
+) -> Result<Vec<(String, f64)>, InferenceError> {
+    let choice = answer
+        .and_then(Answer::as_choice)
+        .ok_or_else(|| InferenceError::Answer("model returned no 'clause_type' answer".into()))?;
+    Ok(choice
+        .probabilities
+        .iter()
+        .map(|(label, probability)| (label.clone(), *probability))
+        .collect())
+}
+
+/// Map one rule's typed answers onto [`ModelAnswer`]. Both inference paths use
+/// it, so they cannot read the same answers differently. A decision label
 /// outside the playbook contract escalates, because the contract is the only
 /// authority on what a label means.
-fn answer_from_result(
-    result: &LayaResult,
+pub(crate) fn model_answer<'a>(
+    answer: impl Fn(&str) -> Option<&'a Answer>,
     contract: &OutputContract,
 ) -> Result<ModelAnswer, InferenceError> {
-    let decision_answer = result
-        .get("decision")
+    let decision_answer = answer("decision")
         .ok_or_else(|| InferenceError::Answer("model returned no 'decision' answer".into()))?;
     let decision_choice = decision_answer
         .as_choice()
@@ -117,8 +196,7 @@ fn answer_from_result(
         "escalate".to_string()
     };
 
-    let risk_answer = result
-        .get("risk")
+    let risk_answer = answer("risk")
         .ok_or_else(|| InferenceError::Answer("model returned no 'risk' answer".into()))?;
     let risk_score_answer = risk_answer
         .as_score()
@@ -130,8 +208,7 @@ fn answer_from_result(
         .cloned()
         .unwrap_or_else(|| "critical".to_string());
 
-    let review_answer = result
-        .get("review")
+    let review_answer = answer("review")
         .ok_or_else(|| InferenceError::Answer("model returned no 'review' answer".into()))?;
     let review_noul = review_answer
         .as_noul()
@@ -166,6 +243,19 @@ impl Default for FakeInference {
 }
 
 impl Inference for FakeInference {
+    fn classify(
+        &self,
+        _prompt: &str,
+        questions: &QuestionSet,
+        clause: &str,
+    ) -> Result<Vec<(String, f64)>, InferenceError> {
+        let labels: Vec<&str> = match questions.get(CLAUSE_TYPE_ID) {
+            Some(Question::Choice(choice)) => choice.labels().collect(),
+            _ => return Err(InferenceError::Answer("no clause_type question".into())),
+        };
+        Ok(fake_types(&labels, clause))
+    }
+
     fn predict(
         &self,
         prompt: &str,
@@ -182,6 +272,58 @@ impl Inference for FakeInference {
 
 const FAKE_DECISIONS: [&str; 3] = ["accept", "redline", "escalate"];
 const FAKE_RISKS: [&str; 4] = ["low", "medium", "high", "critical"];
+
+/// A clause containing this word gets a flat answer, so tests can reach the
+/// uncertain state on purpose.
+const FAKE_UNCERTAIN: &str = "ambiguous";
+
+/// Keywords for the fake clause-type step. It is a stand-in for tests, not a
+/// classifier.
+const FAKE_KEYWORDS: [(&str, &[&str]); 8] = [
+    ("liability", &["liability", "liable"]),
+    ("indemnity", &["indemnif", "indemnity"]),
+    ("termination", &["terminate", "termination"]),
+    ("payment", &["payment", "invoice"]),
+    ("data_protection", &["personal data"]),
+    (
+        "intellectual_property",
+        &["intellectual property", "deliverables"],
+    ),
+    (
+        "dispute_resolution",
+        &["arbitration", "jurisdiction", "governed by"],
+    ),
+    ("work_restraint", &["non-compete", "compete with"]),
+];
+
+pub(crate) fn fake_types(labels: &[&str], clause: &str) -> Vec<(String, f64)> {
+    let text = clause.to_lowercase();
+    let mut hits: Vec<&str> = if text.contains(FAKE_UNCERTAIN) {
+        labels.to_vec()
+    } else {
+        FAKE_KEYWORDS
+            .iter()
+            .filter(|(_, words)| words.iter().any(|word| text.contains(word)))
+            .map(|(id, _)| *id)
+            .collect()
+    };
+    if hits.is_empty() {
+        hits.push("other");
+    }
+    let rest = labels.len().saturating_sub(hits.len());
+    let shared = if rest == 0 { 1.0 } else { 0.92 };
+    labels
+        .iter()
+        .map(|label| {
+            let probability = if hits.contains(label) {
+                shared / hits.len() as f64
+            } else {
+                (1.0 - shared) / rest as f64
+            };
+            (label.to_string(), probability)
+        })
+        .collect()
+}
 
 /// The prompt template stamps the rule id on its own line, so the fake backend
 /// reads it from the prompt instead of teaching the trait a rule parameter.
@@ -290,5 +432,34 @@ mod tests {
             );
         }
         assert!(review_true, "fake backend never produced review=true");
+    }
+
+    #[test]
+    fn tokenizer_validation_rejects_baked_in_truncation_and_padding() {
+        let dir = std::env::temp_dir().join(format!("cg-tok-test-{}", uuid::Uuid::new_v4()));
+        let tok_dir = dir.join("tokenizer");
+        std::fs::create_dir_all(&tok_dir).expect("mkdir");
+        let tok_path = tok_dir.join("tokenizer.json");
+
+        std::fs::write(&tok_path, r#"{"truncation": null, "padding": null}"#).unwrap();
+        super::validate_tokenizer_file(&dir).expect("null truncation and padding should pass");
+
+        std::fs::write(
+            &tok_path,
+            r#"{"truncation": {"max_length": 48}, "padding": null}"#,
+        )
+        .unwrap();
+        let err = super::validate_tokenizer_file(&dir).expect_err("must reject truncation");
+        assert!(err.to_string().contains("truncation"), "{err}");
+
+        std::fs::write(
+            &tok_path,
+            r#"{"truncation": null, "padding": {"strategy": "BatchLongest"}}"#,
+        )
+        .unwrap();
+        let err = super::validate_tokenizer_file(&dir).expect_err("must reject padding");
+        assert!(err.to_string().contains("padding"), "{err}");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

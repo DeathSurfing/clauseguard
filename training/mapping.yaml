@@ -1,0 +1,466 @@
+# How each issue in the redline dataset becomes ClauseGuard training labels.
+#
+#   clause_type  answer to the clause-type question
+#   rule         the rule whose decision the clause can teach, or null for
+#                "type only": the clause trains the type step and nothing else
+#   decision     answer to that rule's decision question
+#   action       the dataset's own action, kept so the change is visible
+#
+# accept -> accept, replace -> redline, negotiate -> escalate. "delete" is judged
+# case by case and "add" never becomes a decision. "redline" is used only when the
+# rule's fallback fixes the clause; otherwise the answer is escalate.
+#
+# Risk is read from the rule's decision-to-risk map. The dataset has no review
+# label: review is true when the decision is escalate or that risk is high or
+# critical. Both follow from the decision and are not independent evidence.
+#
+# needs_lawyer_review marks a judgement no lawyer has confirmed.
+version: 1
+review_rule:
+  decisions: [escalate]
+  risks: [high, critical]
+
+issues:
+  # --- liability ---
+  consequential_loss_excluded:
+    clause_type: liability
+    rule: null
+    decision: null
+    action: accept
+    needs_lawyer_review: true
+    reason: "Excludes indirect loss but sets no cap, so it meets only part of the requirement."
+  # --- indemnity ---
+  indemnity_for_own_fraud:
+    clause_type: indemnity
+    rule: indemnity
+    decision: redline
+    action: delete
+    needs_lawyer_review: false
+    reason: "Covers the beneficiary's own fraud; the fallback is mutual and fault-based."
+  uncapped_indemnity:
+    clause_type: indemnity
+    rule: indemnity
+    decision: escalate
+    action: negotiate
+    needs_lawyer_review: true
+    reason: "Indemnity for any loss without limit; the fallback adds no cap."
+  indemnity_capped_fraud_carveout:
+    clause_type: indemnity
+    rule: null
+    decision: null
+    action: accept
+    needs_lawyer_review: true
+    reason: "One-sided, so it meets only part of the requirement. One pair row is labelled accept but its text says 'without any limit'."
+  # --- termination ---
+  unilateral_termination_no_notice:
+    clause_type: termination
+    rule: termination
+    decision: redline
+    action: replace
+    needs_lawyer_review: false
+    reason: "Immediate one-sided exit; the fallback gives both sides thirty days' notice."
+  auto_renewal_evergreen:
+    clause_type: termination
+    rule: termination
+    decision: escalate
+    action: negotiate
+    needs_lawyer_review: true
+    reason: "Renewal could sit outside termination; the fallback does not address renewal."
+  lock_in_period:
+    clause_type: termination
+    rule: termination
+    decision: escalate
+    action: negotiate
+    needs_lawyer_review: true
+    reason: "Lease lock-in could sit outside termination."
+  # --- payment ---
+  set_off_unilateral:
+    clause_type: payment
+    rule: payment
+    decision: escalate
+    action: negotiate
+    needs_lawyer_review: true
+    reason: "One side decides what it may deduct or withhold."
+  # --- data_protection ---
+  data_no_purpose_limitation:
+    clause_type: data_protection
+    rule: data_protection
+    decision: redline
+    action: replace
+    needs_lawyer_review: false
+    reason: "Any-purpose use; the fallback limits processing to Schedule A."
+  children_data_no_consent:
+    clause_type: data_protection
+    rule: data_protection
+    decision: escalate
+    action: delete
+    needs_lawyer_review: false
+    reason: "Children's data without parental consent; the fallback says nothing about children."
+  unlimited_data_retention:
+    clause_type: data_protection
+    rule: data_protection
+    decision: escalate
+    action: replace
+    needs_lawyer_review: false
+    reason: "No end to retention; the fallback sets no retention period, so it does not fix this."
+  cross_border_unrestricted:
+    clause_type: data_protection
+    rule: data_protection
+    decision: escalate
+    action: negotiate
+    needs_lawyer_review: true
+    reason: "Follows negotiate -> escalate, although the fallback requires authorisation for transfers."
+  data_consent_purpose_bound:
+    clause_type: data_protection
+    rule: null
+    decision: null
+    action: accept
+    needs_lawyer_review: true
+    reason: "Meets part of the requirement: no grievance redressal or breach notice."
+  breach_notice_24h:
+    clause_type: data_protection
+    rule: null
+    decision: null
+    action: accept
+    needs_lawyer_review: true
+    reason: "Meets part of the requirement: breach notice only."
+  data_retention_limited:
+    clause_type: data_protection
+    rule: null
+    decision: null
+    action: accept
+    needs_lawyer_review: true
+    reason: "Meets part of the requirement: retention only."
+  children_parental_consent:
+    clause_type: data_protection
+    rule: null
+    decision: null
+    action: accept
+    needs_lawyer_review: true
+    reason: "Meets part of the requirement: children's consent only."
+  breach_notice_missing:
+    clause_type: data_protection
+    rule: null
+    decision: null
+    action: add
+    needs_lawyer_review: false
+    reason: "The finding is that a term is absent (action 'add'), which one clause cannot show."
+    templates:
+      # Only a service-reporting sentence is left once its bracketed note is removed.
+      t1: { clause_type: other }
+  # --- intellectual_property ---
+  ip_assignment_blanket:
+    clause_type: intellectual_property
+    rule: ip_ownership
+    decision: redline
+    action: replace
+    needs_lawyer_review: true
+    reason: "Assignment without limits; the fallback limits it to deliverables made for the Customer."
+  moral_rights_waiver:
+    clause_type: intellectual_property
+    rule: ip_ownership
+    decision: escalate
+    action: delete
+    needs_lawyer_review: true
+    reason: "Waiver of moral rights; the fallback says nothing about them."
+  # --- dispute_resolution ---
+  arbitration_unilateral_appointment:
+    clause_type: dispute_resolution
+    rule: dispute_resolution
+    decision: redline
+    action: replace
+    needs_lawyer_review: false
+    reason: "One side picks the arbitrator; the fallback names a sole neutral arbitrator."
+  arbitration_excludes_law:
+    clause_type: dispute_resolution
+    rule: dispute_resolution
+    decision: redline
+    action: delete
+    needs_lawyer_review: true
+    reason: "Frees the arbitrator from Indian law; the fallback restores arbitration under the 1996 Act."
+  governing_law_foreign:
+    clause_type: dispute_resolution
+    rule: dispute_resolution
+    decision: escalate
+    action: negotiate
+    needs_lawyer_review: false
+    reason: "Foreign governing law or courts."
+  foreign_seat_domestic_parties:
+    clause_type: dispute_resolution
+    rule: dispute_resolution
+    decision: escalate
+    action: negotiate
+    needs_lawyer_review: true
+    reason: "Follows negotiate -> escalate, although the fallback's Indian seat appears to fix it."
+  arbitration_mutual_appointment:
+    clause_type: dispute_resolution
+    rule: dispute_resolution
+    decision: accept
+    action: accept
+    needs_lawyer_review: true
+    reason: "Template t0 names a neutral arbitrator, the 1996 Act and an Indian seat. The other wordings name no seat."
+    # Wordings that differ from the issue's default.
+    templates:
+      t1: { rule: null, decision: null }
+      rl-pair-arbitrator-appointment: { rule: null, decision: null }
+  arbitration_applies_indian_law:
+    clause_type: dispute_resolution
+    rule: null
+    decision: null
+    action: accept
+    needs_lawyer_review: true
+    reason: "Meets only part of the requirement: it does not say how the arbitrator is chosen."
+  # --- work_restraint ---
+  non_compete_post_termination:
+    clause_type: work_restraint
+    rule: employment_noncompete
+    decision: redline
+    action: replace
+    needs_lawyer_review: true
+    reason: "Restraint after the term; the fallback removes it. Some wordings name a Consultant, the fallback an Employee."
+  garden_leave_indefinite:
+    clause_type: work_restraint
+    rule: employment_noncompete
+    decision: escalate
+    action: negotiate
+    needs_lawyer_review: true
+    reason: "Open-ended garden leave with continuing restraints."
+  non_compete_during_term:
+    clause_type: work_restraint
+    rule: employment_noncompete
+    decision: accept
+    action: accept
+    needs_lawyer_review: true
+    reason: "Restraint only while the engagement lasts."
+  non_solicit_clause:
+    clause_type: work_restraint
+    rule: employment_noncompete
+    decision: accept
+    action: accept
+    needs_lawyer_review: true
+    reason: "Limited non-solicit that does not stop lawful employment."
+  # --- other ---
+  training_bond_penalty:
+    clause_type: other
+    rule: null
+    decision: null
+    action: replace
+    needs_lawyer_review: true
+    reason: "Bond or pre-agreed damages for leaving early."
+  maternity_benefit_waiver:
+    clause_type: other
+    rule: null
+    decision: null
+    action: delete
+    needs_lawyer_review: false
+    reason: "Statutory leave and benefits."
+  posh_committee_missing:
+    clause_type: other
+    rule: null
+    decision: null
+    action: add
+    needs_lawyer_review: false
+    reason: "Workplace policy; the finding is an absent term."
+  penalty_per_day:
+    clause_type: other
+    rule: null
+    decision: null
+    action: replace
+    needs_lawyer_review: true
+    reason: "Delay damages could sit in liability."
+  liquidated_damages_genuine:
+    clause_type: other
+    rule: null
+    decision: null
+    action: accept
+    needs_lawyer_review: true
+    reason: "Delay damages could sit in liability."
+  shortened_limitation:
+    clause_type: other
+    rule: null
+    decision: null
+    action: delete
+    needs_lawyer_review: true
+    reason: "Time limit for claims could sit in dispute resolution."
+  claims_full_limitation:
+    clause_type: other
+    rule: null
+    decision: null
+    action: accept
+    needs_lawyer_review: true
+    reason: "Time limit for claims could sit in dispute resolution."
+  unlimited_guarantee:
+    clause_type: other
+    rule: null
+    decision: null
+    action: negotiate
+    needs_lawyer_review: false
+    reason: "Guarantee."
+  surety_variance_without_consent:
+    clause_type: other
+    rule: null
+    decision: null
+    action: replace
+    needs_lawyer_review: false
+    reason: "Guarantee."
+  surety_consent_variation:
+    clause_type: other
+    rule: null
+    decision: null
+    action: accept
+    needs_lawyer_review: false
+    reason: "Guarantee."
+  clog_on_redemption:
+    clause_type: other
+    rule: null
+    decision: null
+    action: delete
+    needs_lawyer_review: false
+    reason: "Mortgage."
+  sale_deed_unregistered:
+    clause_type: other
+    rule: null
+    decision: null
+    action: replace
+    needs_lawyer_review: false
+    reason: "Registration of a sale deed."
+  registered_sale_before_possession:
+    clause_type: other
+    rule: null
+    decision: null
+    action: accept
+    needs_lawyer_review: false
+    reason: "Registration of a sale deed."
+  unstamped_instrument:
+    clause_type: other
+    rule: null
+    decision: null
+    action: replace
+    needs_lawyer_review: false
+    reason: "Stamp duty."
+  lease_unregistered:
+    clause_type: other
+    rule: null
+    decision: null
+    action: replace
+    needs_lawyer_review: false
+    reason: "Registration of a lease."
+  possession_before_completion:
+    clause_type: other
+    rule: null
+    decision: null
+    action: replace
+    needs_lawyer_review: false
+    reason: "Real-estate project handover."
+  rera_delay_compensation:
+    clause_type: other
+    rule: null
+    decision: null
+    action: accept
+    needs_lawyer_review: false
+    reason: "Real-estate project delay."
+  earnest_money_forfeiture:
+    clause_type: other
+    rule: null
+    decision: null
+    action: negotiate
+    needs_lawyer_review: true
+    reason: "Deposits could sit in payment."
+  earnest_money_ten_percent:
+    clause_type: other
+    rule: null
+    decision: null
+    action: accept
+    needs_lawyer_review: true
+    reason: "Deposits could sit in payment."
+  security_deposit_forfeiture:
+    clause_type: other
+    rule: null
+    decision: null
+    action: negotiate
+    needs_lawyer_review: true
+    reason: "Deposits could sit in payment."
+  security_deposit_refund:
+    clause_type: other
+    rule: null
+    decision: null
+    action: accept
+    needs_lawyer_review: true
+    reason: "Deposits could sit in payment."
+  deposit_refund_none:
+    clause_type: other
+    rule: null
+    decision: null
+    action: replace
+    needs_lawyer_review: true
+    reason: "Deposits could sit in payment."
+  loan_to_director:
+    clause_type: other
+    rule: null
+    decision: null
+    action: delete
+    needs_lawyer_review: false
+    reason: "Company law approvals."
+  related_party_no_approval:
+    clause_type: other
+    rule: null
+    decision: null
+    action: replace
+    needs_lawyer_review: false
+    reason: "Company law approvals."
+  rofr_share_transfer:
+    clause_type: other
+    rule: null
+    decision: null
+    action: accept
+    needs_lawyer_review: false
+    reason: "Share transfer."
+  drag_along_absolute:
+    clause_type: other
+    rule: null
+    decision: null
+    action: negotiate
+    needs_lawyer_review: false
+    reason: "Share transfer."
+  e_signature_excluded:
+    clause_type: other
+    rule: null
+    decision: null
+    action: replace
+    needs_lawyer_review: false
+    reason: "Form of execution."
+  entire_agreement:
+    clause_type: other
+    rule: null
+    decision: null
+    action: accept
+    needs_lawyer_review: false
+    reason: "Boilerplate."
+  unilateral_amendment:
+    clause_type: other
+    rule: null
+    decision: null
+    action: replace
+    needs_lawyer_review: false
+    reason: "Contract variation."
+  force_majeure_pandemic:
+    clause_type: other
+    rule: null
+    decision: null
+    action: accept
+    needs_lawyer_review: false
+    reason: "Force majeure."
+  severability_notices:
+    clause_type: other
+    rule: null
+    decision: null
+    action: accept
+    needs_lawyer_review: false
+    reason: "Boilerplate."
+  mutual_confidentiality:
+    clause_type: other
+    rule: null
+    decision: null
+    action: accept
+    needs_lawyer_review: false
+    reason: "Confidentiality is not personal-data protection."

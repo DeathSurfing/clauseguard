@@ -3,8 +3,9 @@
 This directory is the mount point for the exported ONNX checkpoint. Weights are
 ignored by git; only this README is tracked.
 
-The runner does not train or export models. Produce the checkpoint in the
-training environment, export it to ONNX, then copy the exported directory here.
+The runner does not train or export models. Produce the checkpoint with the
+scripts in [`training/`](../training/README.md), export it to ONNX, then copy the
+exported directory here.
 
 ## Expected layout
 
@@ -70,16 +71,46 @@ at it.
   (mmBERT) for Hindi and Hinglish. An English-only `typed-decisions` base cannot
   become Indic-first by fine-tuning on Hindi.
 - **Questions:** the training data must ask exactly the questions the runner
-  builds from `src/playbook.rs`: `decision` (choice: `accept`, `redline`,
-  `escalate`), `risk` (score: `low`, `medium`, `high`, `critical`), and `review`
-  (yes/no). The prompt template in `playbooks/indic_legal.yaml` must also match
-  the training state template.
+  builds in `crates/api/src/playbook.rs`: `clause_type` (choice: the nine topics
+  with their definitions), `decision` (choice: `accept`, `redline`, `escalate`),
+  `risk` (score: `low`, `medium`, `high`, `critical`), and `review` (yes/no).
+- **Prompts:** the clause type is asked with `clause_type_prompt_template` and
+  the other three with `prompt_template`, both in `playbooks/indic_legal.yaml`.
+  Training must use the same text. A checkpoint trained before playbook version
+  2 has never seen the clause-type question, so its routing cannot be trusted.
+- **Thresholds:** `run_threshold` and `min_confidence` in the playbook depend on
+  how well the checkpoint is calibrated. Tune them again on validation data when
+  the checkpoint changes.
 - **Context:** the multilingual checkpoint uses a 1,024-token context. Keep
   `max_len` at 1,024 and clauses below the runner's `MAX_CLAUSE_CHARS` limit.
-  Longer clauses are sent through `predict_long`, but the model was trained on
-  clause-sized inputs.
+  Clauses over 2,500 characters are sent through `predict_long`, but the model
+  was trained on clause-sized inputs. On-device analysis refuses them and the
+  document goes to the server.
 - **Tokenizer:** `tokenizer/` must contain the tokenizer that was used during
   training. Do not substitute the base tokenizer if the fine-tune changed it.
+
+## Checking a new checkpoint
+
+Run the same synthetic contract through the server and on-device paths and
+compare the reviews (see [`training/README.md`](../training/README.md)):
+
+```bash
+python training/bench/parity.py --runner target/release/clauseguard-runner \
+  --model-dir models/clauseguard-laya-indic
+```
+
+On the 40-clause synthetic contract (`training/bench/contract40.py`), server and
+on-device inference agreed with **0 discrete differences** on `base`
+(`models/multilingual`, 0 numeric diff), `std-core_cuad_alea-s2` (max numeric
+diff `0.0001`), `std-core_cuad_alea-s2-48k-int8` (175 MiB, `accuracy_level=1`,
+0 diff), `small-plain-s0-48k-int8` (110 MiB, `accuracy_level=1`, 0 diff), and
+unrolled 2-loop `small-loop-s0-k2` (0 diff). Rust `MODEL_DIR` serving also
+matched Python `cgtrain.predict` with 0 mismatches (`max_prob_diff: 0.0`) on
+all 63 validation checks for the trained exports. See
+[`training/REPORT.md`](../training/REPORT.md) for the full comparison.
+
+A clean parity run shows the two paths agree. It says nothing about whether the
+answers are right, or whether the checkpoint is ready for real contracts.
 
 ## Validation without a model
 

@@ -22,7 +22,9 @@ const CACHE_NAME = "clauseguard-model-int4-v1";
 // buffer, which Firefox's WebGPU rejects. Single rows also avoid the slow
 // batch path in the quantized kernels.
 const CHUNK_ROWS = 1;
-const PROGRESS_EVERY_ROWS = 24;
+const PROGRESS_EVERY_ROWS = 4;
+// Kept for the life of the worker: one analysis sends two batches, the clause
+// types and then the rules, and both must use the same loaded model.
 let sessionPromise = null;
 
 function post(message, transfer) {
