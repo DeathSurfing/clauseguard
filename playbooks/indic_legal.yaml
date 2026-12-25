@@ -1,4 +1,4 @@
-version: 1
+version: 2
 jurisdiction: India
 primary_language: hi
 supported_languages:
@@ -19,6 +19,52 @@ prompt_template: |-
   REQUIREMENT (EN): {requirement_en}
   REQUIREMENT (HI): {requirement_hi}
   CLAUSE ({language_label}): {clause}
+
+# The clause-type step runs first and decides which rules a clause is checked
+# against. Its prompt carries no rule text. Like prompt_template, it is a
+# training contract: change it and the checkpoint must be retrained.
+clause_type_prompt_template: |-
+  JURISDICTION: India
+  CLAUSE ({language_label}): {clause}
+
+clause_types:
+  question: Which topic does this contract clause cover?
+  # The option that no rule applies to.
+  other: other
+  # Every type at or above this probability has its rules run, because one
+  # clause can cover two topics.
+  run_threshold: 0.25
+  # When the types that pass run_threshold add up to less than this, the type is
+  # uncertain and the clause is flagged for lawyer review.
+  min_confidence: 0.6
+  options:
+    - id: liability
+      title: Liability
+      definition: Caps, exclusions or extent of a party's liability for loss or damages.
+    - id: indemnity
+      title: Indemnity
+      definition: One party must compensate or hold the other harmless for claims or losses.
+    - id: termination
+      title: Termination
+      definition: Ending, renewing or being locked into the agreement, with notice or cure periods.
+    - id: payment
+      title: Payment
+      definition: Fees, invoices, due dates, late interest, set-off or withholding payment.
+    - id: data_protection
+      title: Data protection
+      definition: Collecting, using, sharing, storing, securing or deleting personal data.
+    - id: intellectual_property
+      title: Intellectual property
+      definition: Ownership, assignment or licence of deliverables, work product or IP rights.
+    - id: dispute_resolution
+      title: Dispute resolution
+      definition: Arbitration, courts, seat, jurisdiction or governing law.
+    - id: work_restraint
+      title: Work restraint
+      definition: Limits on working elsewhere, competing or soliciting, during or after the engagement.
+    - id: other
+      title: Not covered
+      definition: None of the above topics.
 
 output_contract:
   decision:
@@ -50,6 +96,7 @@ rules:
   - id: liability_cap
     title: Liability cap
     issue: liability
+    clause_type: liability
     basis: playbook_position
     severity: high
     risk:
@@ -92,6 +139,7 @@ rules:
   - id: indemnity
     title: Indemnity
     issue: indemnity
+    clause_type: indemnity
     basis: playbook_position
     severity: high
     risk:
@@ -133,6 +181,7 @@ rules:
   - id: termination
     title: Termination
     issue: termination
+    clause_type: termination
     basis: playbook_position
     severity: medium
     risk:
@@ -170,6 +219,7 @@ rules:
   - id: payment
     title: Payment terms
     issue: payment
+    clause_type: payment
     basis: playbook_position
     severity: medium
     risk:
@@ -212,6 +262,7 @@ rules:
   - id: data_protection
     title: Data protection
     issue: data
+    clause_type: data_protection
     basis: statute_grounded
     severity: critical
     risk:
@@ -260,6 +311,7 @@ rules:
   - id: ip_ownership
     title: Intellectual property ownership
     issue: ip
+    clause_type: intellectual_property
     basis: statute_grounded
     severity: high
     risk:
@@ -304,6 +356,7 @@ rules:
   - id: dispute_resolution
     title: Dispute resolution
     issue: dispute
+    clause_type: dispute_resolution
     basis: statute_grounded
     severity: high
     risk:
@@ -349,6 +402,7 @@ rules:
   - id: employment_noncompete
     title: Post-employment non-compete
     issue: employment
+    clause_type: work_restraint
     basis: statute_grounded
     severity: critical
     risk:
