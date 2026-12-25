@@ -1,0 +1,4 @@
+# Downloaded data, checkpoints and reports. Nothing here enters git.
+/build/
+__pycache__/
+.pytest_cache/

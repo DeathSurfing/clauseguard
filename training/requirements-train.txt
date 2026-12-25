@@ -1,0 +1,15 @@
+# Training and export. Python 3.12. Install a CUDA build of torch first, e.g.
+#   pip install torch==2.14.0 --index-url https://download.pytorch.org/whl/cu130
+# Laya is not listed: cgtrain/laya_src.py fetches the pinned commit, because the
+# ONNX exporter lives in its repository and not in its wheel.
+torch==2.14.0
+transformers==5.17.0
+tokenizers==0.23.3
+safetensors==0.8.0
+huggingface_hub==1.33.0
+numpy==2.5.3
+onnx==1.23.0
+onnxruntime==1.30.0
+onnxscript==0.7.2
+PyYAML>=6
+pytest>=8
