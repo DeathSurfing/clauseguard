@@ -32,6 +32,12 @@ python -m cgtrain.train --arm core_cuad_alea --name std-core_cuad_alea-s2 --seed
 python -m cgtrain.looped --teacher std-core_cuad_alea-s2 --arm core_cuad_alea \
   --loops 1 --name small-plain-s0 --seed 0
 
+# Optional: include LEDGAR (REPORT.md section 10; its licence is unclear)
+python -m cgtrain.looped --teacher std-core_cuad_alea-s2 \
+  --type-teacher std-core_cuad_alea_ledgar-s1 --arm core_cuad_alea_ledgar \
+  --loops 1 --name small-mixed-s0 --seed 0
+python bench/redlines.py small-plain-s0 small-mixed-s0  # redlines on ordinary clauses
+
 # Optional: the five-layer experiments in REPORT.md section 9 (not recommended for use)
 python -m cgtrain.looped --teacher std-core_cuad_alea-s2 --arm core_cuad_alea \
   --layout 1/3/1 --loops 1 --epochs 4 --depth-weight 0 --name tiny5-plain-s0 --seed 0

@@ -45,6 +45,9 @@ DoRy-style depth-distillation experiments.
     A follow-up with five unique layers made the loops do more work, but the
     looped model still scored worse than the plain five-layer model on labelled
     validation rows (Section 9). No looped model is recommended.
+  - **Adding LEDGAR to the small model:** it improves clause typing on validation,
+    but a teacher trained with LEDGAR made the small model redline ordinary
+    clauses. Using that teacher for clause types only fixed most of it (Section 10).
   - **Hindi clause typing:** On the 10 Hindi clauses in `heldout_synthetic`,
     typing dropped from `7/10` (`base`) to `4/10` (`std-core_cuad_alea-s2`) and
     `5/10` (`small-plain-s0-48k-int8`). Training has only 19 Hindi clauses, all
@@ -99,7 +102,7 @@ Built reproducibly with one command (`python -m cgtrain.data`); see
 | `DeathSurfing/indian-law-triage-redline` (`redline`) | `8f9cf16a8f98` | CC BY 4.0 | DeathSurfing | Clause type & decisions |
 | `dvgodoy/CUAD_v1_Contract_Understanding_clause_classification` | `2647c92f6345` | CC BY 4.0 | CUAD v1, The Atticus Project | Clause type only |
 | `alea-institute/alea-clause-type` | `59660584fe9a` | CC BY 4.0 | ALEA Institute | Clause type only |
-| `coastalcph/lex_glue` (`ledgar`) | `c23fdff1a6bf` | **Unclear** (LexGLUE card says CC BY 4.0; original LEDGAR states no licence) | LEDGAR (Tuggener et al., 2020) via LexGLUE (Chalkidis et al., 2022) | Clause type only (4th arm, not selected) |
+| `coastalcph/lex_glue` (`ledgar`) | `c23fdff1a6bf` | **Unclear** (LexGLUE card says CC BY 4.0; original LEDGAR states no licence) | LEDGAR (Tuggener et al., 2020) via LexGLUE (Chalkidis et al., 2022) | Clause type only (4th arm; also the small models in Section 10) |
 | `cgtrain/synthetic.py` + playbook fallbacks | This repo | Repo licence | ClauseGuard | Missing rule×decision pairs, two-topic clauses, Hindi/Hinglish |
 
 - **External dataset coverage gaps:** Neither CUAD, ALEA, nor LEDGAR covers
@@ -441,3 +444,68 @@ It is 26 MiB smaller than `small-plain-s0-48k-int8`, but slower (`17.66 s` again
 
 *The test splits were read once, before these runs, so no five-layer model has a
 test score.*
+
+---
+
+## 10. Follow-up: Including LEDGAR in the Small Model
+
+**Result: the best way we found to include LEDGAR is `small-mixed-s0-48k-int8`. It
+has a lower validation loss than the current small model, but it missed one of the
+two conditions set before training it, by one clause. It has no test score, and
+LEDGAR's licence is unclear.**
+
+Three recipes, three seeds each, same 10-layer layout and settings:
+
+- `small-plain`: the current recipe, without LEDGAR (seed 2 is new).
+- `small-ledgar`: LEDGAR in the training rows, and `std-core_cuad_alea_ledgar-s1`
+  (the best LEDGAR seed on validation) as the only teacher.
+- `small-mixed`: LEDGAR in the training rows. `std-core_cuad_alea_ledgar-s1`
+  teaches clause types only (`--type-teacher`) and `std-core_cuad_alea-s2` teaches
+  decision, risk and review. LEDGAR has no decision labels.
+
+All are scored on `core_cuad_alea/val.jsonl`, which has no LEDGAR rows.
+
+| Recipe | Val loss (s0 / s1 / s2) | Mean | Val type (of 225) | Val decision (of 20) | Val risk (of 20) |
+| --- | --- | ---: | --- | --- | --- |
+| `small-plain` | 0.6554 / 0.6770 / 0.6591 | 0.6638 | 209 / 214 / 213 | 13 / 16 / 14 | 13 / 12 / 15 |
+| `small-ledgar` | 0.6288 / 0.5624 / 0.5777 | **0.5896** | 214 / 217 / 216 | 12 / 15 / 14 | 9 / 9 / 9 |
+| `small-mixed` | 0.5746 / 0.6087 / 0.6495 | 0.6109 | 215 / 218 / 216 | 16 / 14 / 14 | 15 / 14 / 14 |
+
+Validation has only 16 clauses that should not be redlined, so `bench/redlines.py`
+also asks for a decision on 20 clauses of the synthetic 40-clause contract: ten that
+read as ordinary and ten that read as a problem. The split is the author's reading,
+not a lawyer's. Counts are over three seeds:
+
+| Recipe | Ordinary clauses redlined | Problem clauses accepted | Validation: false redlines | Validation: problems accepted |
+| --- | ---: | ---: | ---: | ---: |
+| `small-plain` | 1/30 | 6/30 | 9/48 | 4/33 |
+| `small-ledgar` | **14/30** | 3/30 | 17/48 | 2/33 |
+| `small-mixed` | 2/30 | 9/30 | 9/48 | 4/33 |
+
+- **`small-ledgar` is rejected** despite the lowest loss. On the whole contract,
+  `small-ledgar-s1` gave 18 redlines against 5 from `small-plain-s0`. Its teacher
+  redlines 5 of the 10 ordinary clauses itself; the other two LEDGAR seeds redline
+  none, so this comes from that teacher and not from LEDGAR's labels as such.
+- **`small-mixed` was trained to fix this.** The conditions, set before training it,
+  were a lower mean validation loss than `small-plain` (met: 0.6109 against 0.6638)
+  and no more redlines on ordinary clauses (missed: 2/30 against 1/30). It also
+  accepted more of the problem clauses (9/30 against 6/30). These counts are small,
+  and single seeds of one recipe differ by as much.
+- **Hindi was not measured.** Validation has no Hindi clauses, so nothing here shows
+  whether LEDGAR helps Hindi. The LEDGAR teacher's 9/10 in Section 5.2 is ten clauses.
+- The contract clauses helped find and fix this problem, so they are no longer an
+  independent check.
+
+`small-mixed-s0` has the lowest validation loss of its recipe. As
+`small-mixed-s0-48k-int8`:
+
+| Check | Result |
+| --- | --- |
+| Disk size | 110 MiB |
+| PyTorch vs ONNX, before int8 | 40/40 same answer, max logit difference `1.7e-5` |
+| Server vs on-device (`contract40`) | 0 differences across 203 numbers, 30 findings |
+| Rust vs Python token ids (`contract40`, clause type) | 40/40 identical |
+| 40-clause contract, 8 CPU cores, two alternating runs | 15.48 s and 15.61 s, against 15.61 s and 14.80 s for `small-plain-s0-48k-int8` |
+| Findings on that contract | 20 accept, 7 escalate, 3 redline |
+
+*The test splits were not read again, so no model in this section has a test score.*

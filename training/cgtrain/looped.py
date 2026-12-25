@@ -404,6 +404,23 @@ class Answers:
         return logits.float(), self.hidden
 
 
+TYPE_QUESTION = "clause_type"
+
+
+def split_answers(rules, types, inputs, is_type):
+    """Teacher answers where one model answers clause-type rows and another the rest.
+    A teacher that saw more clause types need not have better decisions."""
+    logits = hidden = None
+    for model, rows in ((rules, ~is_type), (types, is_type)):
+        if rows.any():
+            part_logits, part_hidden = model([value[rows] for value in inputs])
+            if logits is None:
+                logits = part_logits.new_zeros(len(is_type), *part_logits.shape[1:])
+                hidden = part_hidden.new_zeros(len(is_type), *part_hidden.shape[1:])
+            logits[rows], hidden[rows] = part_logits, part_hidden
+    return logits, hidden
+
+
 def trajectory_loss(student_states, teacher_layers, loop_cfg, attention):
     """Align each loop's output `s_i` (`i = 1..k`) to the teacher layer at depth
     fraction `i/k` across the recurrent span (Dooop-style depth trajectory)."""
@@ -467,7 +484,7 @@ def length_batches(lengths, size, rng, pool=50):
     return batches
 
 
-def train(student, teacher, tok, items, cfg, args, device, on_epoch_end):
+def train(student, teacher, tok, items, cfg, args, device, on_epoch_end, type_teacher=None):
     """AdamW, cosine schedule and clipping, as in Laya's loop. bf16 instead of Laya's
     fp16, so there is no loss scaling."""
     student.to(device).train()
@@ -489,6 +506,7 @@ def train(student, teacher, tok, items, cfg, args, device, on_epoch_end):
     capture_layers = bool(getattr(args, "trajectory_weight", 0.0)) and teacher is not None
     ours = Answers(student)
     theirs = Answers(teacher, capture_layers=capture_layers) if teacher is not None else None
+    typist = Answers(type_teacher) if type_teacher is not None else None
     encoded = [encode(tok, item, cfg) for item in items]
     lengths = [len(row["ids"]) for row in encoded]
     batches = len(length_batches(lengths, args.micro_batch, random.Random(0)))
@@ -509,7 +527,12 @@ def train(student, teacher, tok, items, cfg, args, device, on_epoch_end):
         teacher_out = None
         if theirs is not None:
             with torch.no_grad():
-                teacher_out = theirs([batch[name] for name in INPUTS])
+                inputs = [batch[name] for name in INPUTS]
+                if typist is None:
+                    teacher_out = theirs(inputs)
+                else:
+                    is_type = torch.tensor([items[i]["qid"] == TYPE_QUESTION for i in chosen], device=device)
+                    teacher_out = split_answers(theirs, typist, inputs, is_type)
         # Part of every update runs one loop beside rows at the drawn count, so the
         # fast setting is protected in each step (the paper's rank override). When
         # single_share > 0, sample the rest from 2..K so every depth gets even coverage.
@@ -584,6 +607,8 @@ def main():
 
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--teacher", required=True, help="the trained standard run to shrink and learn from")
+    parser.add_argument("--type-teacher", help="another standard run that answers the clause-type questions; "
+                        "--teacher then answers only the rule questions")
     parser.add_argument("--arm", required=True, help="the data the teacher was trained on")
     parser.add_argument("--layout", type=parse_layout, default=(3, 6, 1), help="input/block/output layers to keep")
     parser.add_argument("--loops", type=int, default=3, help="the most loops to train; 1 trains the plain control")
@@ -623,6 +648,13 @@ def main():
     teacher, tok, cfg = load_any(teacher_dir)
     if "loop" in cfg or cfg.get("compress"):
         raise SystemExit("the teacher must be a standard checkpoint")
+    type_teacher = None
+    if args.type_teacher:
+        type_teacher, _, type_cfg = load_any(checkpoint_dir(args.type_teacher))
+        if "loop" in type_cfg or type_cfg.get("compress"):
+            raise SystemExit("the clause-type teacher must be a standard checkpoint")
+        if args.start or args.trajectory_weight:
+            raise SystemExit("--type-teacher does not work with --start or --trajectory-weight")
     per_layer = {"cond_dim": args.cond_dim, "rank": args.adapter_rank} if args.per_layer else None
     if args.start:
         student, student_cfg = resume(checkpoint_dir(args.start), tok)
@@ -651,6 +683,8 @@ def main():
         student, student_cfg = add_rounding(student, student_cfg, args.linear_bits, args.embedding_bits)
     if whole:
         # Nothing was removed, so the teacher is the starting point itself.
+        if type_teacher is not None:
+            raise SystemExit("--type-teacher needs a layout with fewer layers than the teacher")
         teacher, args.teacher_weight, args.hidden_weight = None, 0.0, 0.0
 
     train_path, val_path = data_files(args.arm)
@@ -701,12 +735,17 @@ def main():
     if teacher is not None:
         teacher.to(device).eval().requires_grad_(False)
         held_answers = run_items(torch_forward(teacher, device), tok, held_items, cfg)
+        if type_teacher is not None:
+            type_teacher.to(device).eval().requires_grad_(False)
+            typed = run_items(torch_forward(type_teacher, device), tok, held_items, cfg)
+            held_answers = [t if item["qid"] == TYPE_QUESTION else r
+                            for item, t, r in zip(held_items, typed, held_answers)]
     student.to(device)
     score(-1, None)
     if device.type == "cuda":
         torch.cuda.reset_peak_memory_stats(device)
     started = time.perf_counter()
-    updates = train(student, teacher, tok, items, cfg, args, device, score)
+    updates = train(student, teacher, tok, items, cfg, args, device, score, type_teacher)
     seconds = time.perf_counter() - started
     peak = round(torch.cuda.max_memory_allocated(device) / 2**30, 2) if device.type == "cuda" else None
 
@@ -731,7 +770,7 @@ def main():
     best = min(curve[1:], key=lambda e: e["val_loss"])
     run = {
         "kind": "looped" if args.loops > 1 else "plain", "name": out_dir.name, "teacher": str(args.teacher),
-        "arm": str(args.arm), "config": vars(args), "loop": saved.get("loop"), "compress": saved.get("compress"),
+        "type_teacher": args.type_teacher, "arm": str(args.arm), "config": vars(args), "loop": saved.get("loop"), "compress": saved.get("compress"),
         "parameters": sizes,
         "file_bytes": (out_dir / "model.safetensors").stat().st_size, "updates": updates,
         "data": {str(path.relative_to(path.parents[1])): {"sha256": file_hash(path), "rows": len(rows)}

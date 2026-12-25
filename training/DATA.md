@@ -45,7 +45,9 @@ hint from the source and may be null. The leakage check below covers it too.
 | `cgtrain/synthetic.py` and the playbook's fallback wording | This repository | Decisions with no usable real example |
 
 LexGLUE's card says CC BY 4.0, but we found no licence on the original LEDGAR release.
-Only `core_cuad_alea_ledgar` trains on it. Check the licence before publishing that model.
+Only `core_cuad_alea_ledgar` trains on it. Check the licence before publishing or
+selling a model trained on that arm, or one distilled from it (`small-ledgar-*`,
+`small-mixed-*`).
 
 ## Labels
 

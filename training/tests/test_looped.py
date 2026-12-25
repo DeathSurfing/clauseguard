@@ -314,3 +314,18 @@ def test_per_layer_conditioning_starts_identical_at_one_loop_and_trains_adapters
         grafted.eval().encoder.loop["loops"] = 3
         reloaded.eval().encoder.loop["loops"] = 3
         assert torch.equal(reloaded(*inputs)[0], grafted(*inputs)[0])
+
+
+def test_each_teacher_answers_only_its_own_questions(teacher, compact):
+    rules, types = looped.Answers(teacher), looped.Answers(compact[0])
+    inputs, is_type = batch(), torch.tensor([True, False, True])
+    teacher.eval(), compact[0].eval()
+    with torch.no_grad():
+        logits, hidden = looped.split_answers(rules, types, inputs, is_type)
+        by_rules, by_types = rules(inputs), types(inputs)
+    assert torch.allclose(logits[1], by_rules[0][1], atol=1e-5) and torch.allclose(hidden[1], by_rules[1][1], atol=1e-5)
+    assert torch.allclose(logits[is_type], by_types[0][is_type], atol=1e-5)
+    assert not torch.allclose(logits[0], by_rules[0][0], atol=1e-5)
+    with torch.no_grad():
+        only_rules = looped.split_answers(rules, types, inputs, torch.zeros(3, dtype=torch.bool))
+    assert torch.allclose(only_rules[0], by_rules[0], atol=1e-5)
