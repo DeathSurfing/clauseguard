@@ -218,7 +218,8 @@ def trim_tokenizer(spec, kept):
     merges = [pair for pair in model["merges"]
               if pair[0] in vocab and pair[1] in vocab and pair[0] + pair[1] in vocab]
     added = [dict(entry, id=new_id[entry["id"]]) for entry in spec["added_tokens"]]
-    out = dict(spec, added_tokens=added, model=dict(model, vocab=vocab, merges=merges))
+    out = dict(spec, truncation=None, padding=None, added_tokens=added,
+               model=dict(model, vocab=vocab, merges=merges))
     for token in (out.get("post_processor") or {}).get("special_tokens", {}).values():
         if any(new_id.get(i) != i for i in token["ids"]):
             raise ValueError("a special token changed its id")
@@ -326,10 +327,11 @@ def quantise_embedding(model):
     drop_unused(graph)
 
 
-def quantise(onnx_dir, out_dir, bits=8, method="auto", block_size=32, single_file=False):
+def quantise(onnx_dir, out_dir, bits=8, method="auto", block_size=32, single_file=False, accuracy_level=1):
     """The runner wants `model.onnx` plus `model.onnx.data`, and maps the second
     from disk, so token rows no clause uses stay out of memory. The browser
-    worker takes one file."""
+    worker takes one file. `accuracy_level=1` keeps activations in float32 so
+    batched server inference and single-row on-device inference agree."""
     import onnx
 
     source, out_dir = Path(onnx_dir), Path(out_dir)
@@ -355,8 +357,10 @@ def quantise(onnx_dir, out_dir, bits=8, method="auto", block_size=32, single_fil
         from onnxruntime.quantization.matmul_nbits_quantizer import DefaultWeightOnlyQuantConfig, MatMulNBitsQuantizer
 
         logging.getLogger("onnxruntime.quantization.matmul_nbits_quantizer").setLevel(logging.WARNING)
-        # Level 4 multiplies in int8, which is what makes these fast on a CPU.
-        config = DefaultWeightOnlyQuantConfig(block_size=block_size, is_symmetric=True, accuracy_level=4, bits=bits)
+        # Level 1 keeps activations in float32 (no batch-vs-single-row drift);
+        # level 4 quantises activations to int8 dynamically.
+        config = DefaultWeightOnlyQuantConfig(block_size=block_size, is_symmetric=True,
+                                              accuracy_level=accuracy_level, bits=bits)
         quantiser = MatMulNBitsQuantizer(model, algo_config=config)
         quantiser.process()
         quantiser.model.save_model_to_file(str(target), use_external_data_format=False)
@@ -369,10 +373,14 @@ def quantise(onnx_dir, out_dir, bits=8, method="auto", block_size=32, single_fil
     if not single_file:
         onnx.save(written, str(target), save_as_external_data=True, location=weights.name)
     shutil.copytree(source / "tokenizer", out_dir / "tokenizer", dirs_exist_ok=True)
+    from .export import clean_tokenizer
+
+    clean_tokenizer(out_dir)
     for name in ("rl_agent_config.json", "vocab.json"):
         if (source / name).is_file():
             shutil.copy2(source / name, out_dir / name)
     record = {"bits": bits, "method": method, "block_size": block_size if method == "nbits" else None,
+              "accuracy_level": accuracy_level if method == "nbits" else None,
               "embedding": "int8 per token", "model_bytes": sum(f.stat().st_size for f in out_dir.glob("model.onnx*")),
               "bytes": sum(f.stat().st_size for f in out_dir.rglob("*") if f.is_file())}
     (out_dir / "quantised.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
@@ -478,6 +486,8 @@ def main():
     p.add_argument("--bits", type=int, choices=(4, 8), default=8)
     p.add_argument("--method", choices=("auto", "nbits", "dynamic"), default="auto")
     p.add_argument("--block-size", type=int, default=32)
+    p.add_argument("--accuracy-level", type=int, choices=(1, 4), default=1,
+                   help="1 keeps float32 activations (server/on-device parity); 4 uses dynamic int8 activations")
     p.add_argument("--single-file", action="store_true", help="for the browser; the runner needs two files")
     p = commands.add_parser("measure", help="answers, speed and memory of one ONNX folder")
     p.add_argument("model")
@@ -490,7 +500,8 @@ def main():
     if args.command == "vocab":
         result = trim(args.checkpoint, args.out, args.size)
     elif args.command == "quantise":
-        result = quantise(args.onnx_dir, args.out, args.bits, args.method, args.block_size, args.single_file)
+        result = quantise(args.onnx_dir, args.out, args.bits, args.method, args.block_size, args.single_file,
+                          args.accuracy_level)
     else:
         if "test" in Path(args.rows).stem:
             raise SystemExit("the test split is read by `python -m cgtrain.evaluate --final` only")

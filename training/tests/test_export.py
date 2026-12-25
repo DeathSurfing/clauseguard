@@ -84,3 +84,15 @@ def test_a_compressed_looped_checkpoint_is_rebuilt_from_its_config(compact, tmp_
     rebuilt.load_state_dict(model.state_dict(), strict=True)
     with torch.no_grad():
         assert torch.equal(rebuilt.float().eval()(*batch())[0], model.eval()(*batch())[0])
+
+
+def test_clean_tokenizer_strips_baked_in_truncation_and_padding(tmp_path):
+    tok_dir = tmp_path / "tokenizer"
+    tok_dir.mkdir()
+    tok_path = tok_dir / "tokenizer.json"
+    tok_path.write_text(json.dumps({"truncation": {"max_length": 48}, "padding": {"length": 48}, "model": {}}),
+                        encoding="utf-8")
+    assert export.clean_tokenizer(tmp_path) is True
+    cleaned = json.loads(tok_path.read_text(encoding="utf-8"))
+    assert cleaned["truncation"] is None and cleaned["padding"] is None
+    assert export.clean_tokenizer(tmp_path) is False

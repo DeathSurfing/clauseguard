@@ -39,6 +39,27 @@ def exporter():
     return tool
 
 
+def clean_tokenizer(folder):
+    """Strip any baked-in truncation or padding from `tokenizer.json`.
+
+    Upstream Laya calls the fast tokenizer with `truncation=True, max_length=48`
+    for option descriptions, which mutates the Rust tokenizer state before
+    `save_pretrained()` writes `tokenizer.json`. Python ignores it on later
+    calls, but `laya-rust` applies it to every prompt and silently truncates
+    clauses.
+    """
+    path = Path(folder) / "tokenizer" / "tokenizer.json"
+    if not path.is_file():
+        return False
+    spec = json.loads(path.read_text(encoding="utf-8"))
+    if spec.get("truncation") is None and spec.get("padding") is None:
+        return False
+    spec["truncation"] = None
+    spec["padding"] = None
+    path.write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8", newline="\n")
+    return True
+
+
 def at_loops(name, loops):
     """A copy of a looped checkpoint whose config serves `loops` loops, with the
     temperatures fitted for that count. An export has one fixed loop count."""
@@ -61,6 +82,7 @@ def at_loops(name, loops):
     except OSError:
         shutil.copy2(source / "model.safetensors", target / "model.safetensors")
     (target / "rl_agent_config.json").write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
+    clean_tokenizer(target)
     return target
 
 
@@ -97,6 +119,7 @@ def main():
     else:
         out_dir = Path(exporter().export_one(str(source), out_root=args.out, token=None, opset=18,
                                              do_verify=True, force=True))
+    clean_tokenizer(out_dir)
     # Spread over the file, so every question kind and length is likely to appear.
     rows = read_rows(args.rows)
     rows = rows[::max(1, len(rows) // args.limit)][:args.limit]

@@ -85,6 +85,15 @@ def test_special_tokens_bytes_and_both_scripts_stay():
     assert small.token_to_id("भ") is not None and small.token_to_id("z") is not None
 
 
+def test_trim_tokenizer_clears_baked_in_truncation_and_padding():
+    spec = tiny_spec()
+    spec["truncation"] = {"max_length": 48}
+    spec["padding"] = {"length": 48}
+    kept = list(range(len(spec["model"]["vocab"])))
+    cleaned = shrink.trim_tokenizer(spec, kept)
+    assert cleaned["truncation"] is None and cleaned["padding"] is None
+
+
 def test_only_training_rows_choose_tokens(tmp_path, monkeypatch):
     folder = tmp_path / "data" / "core_cuad_alea"
     folder.mkdir(parents=True)
