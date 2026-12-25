@@ -1,5 +1,7 @@
+use std::path::Path;
 use std::sync::Arc;
 
+use anyhow::Context;
 use laya::{Answer, LayaEngine, LayaResult, LongOptions, Question, QuestionSet};
 use thiserror::Error;
 use tracing::warn;
@@ -53,6 +55,41 @@ pub trait Inference: Send + Sync {
     ) -> Result<ModelAnswer, InferenceError>;
 
     fn model_name(&self) -> &str;
+}
+
+/// Reject a `tokenizer.json` with baked-in truncation or padding.
+///
+/// Python's `PreTrainedTokenizerFast` mutates the underlying Rust tokenizer
+/// when called with `truncation=True, max_length=48` (which upstream `laya`
+/// does for option descriptions) and writes that state into `tokenizer.json`
+/// on `save_pretrained()`. Python ignores it on later non-truncating calls,
+/// but `laya-rust`'s `HfTokenizer` applies it to every prompt and silently
+/// chops off contract clauses.
+pub(crate) fn validate_tokenizer_file(model_dir: &Path) -> anyhow::Result<()> {
+    let path = model_dir.join("tokenizer").join("tokenizer.json");
+    if !path.is_file() {
+        return Ok(());
+    }
+    let raw = std::fs::read_to_string(&path)
+        .with_context(|| format!("read tokenizer {}", path.display()))?;
+    let spec: serde_json::Value = serde_json::from_str(&raw)
+        .with_context(|| format!("parse tokenizer {}", path.display()))?;
+    if let Some(truncation) = spec.get("truncation").filter(|value| !value.is_null()) {
+        anyhow::bail!(
+            "{} has truncation enabled ({truncation}); laya-rust applies it to every prompt \
+             and silently cuts off contract clauses. Re-export with cgtrain.export or set \
+             \"truncation\": null.",
+            path.display()
+        );
+    }
+    if let Some(padding) = spec.get("padding").filter(|value| !value.is_null()) {
+        anyhow::bail!(
+            "{} has padding enabled ({padding}); set \"padding\": null so laya-rust collates \
+             sequences cleanly.",
+            path.display()
+        );
+    }
+    Ok(())
 }
 
 /// The real backend: an exported Laya ONNX engine plus the output contract
@@ -395,5 +432,34 @@ mod tests {
             );
         }
         assert!(review_true, "fake backend never produced review=true");
+    }
+
+    #[test]
+    fn tokenizer_validation_rejects_baked_in_truncation_and_padding() {
+        let dir = std::env::temp_dir().join(format!("cg-tok-test-{}", uuid::Uuid::new_v4()));
+        let tok_dir = dir.join("tokenizer");
+        std::fs::create_dir_all(&tok_dir).expect("mkdir");
+        let tok_path = tok_dir.join("tokenizer.json");
+
+        std::fs::write(&tok_path, r#"{"truncation": null, "padding": null}"#).unwrap();
+        super::validate_tokenizer_file(&dir).expect("null truncation and padding should pass");
+
+        std::fs::write(
+            &tok_path,
+            r#"{"truncation": {"max_length": 48}, "padding": null}"#,
+        )
+        .unwrap();
+        let err = super::validate_tokenizer_file(&dir).expect_err("must reject truncation");
+        assert!(err.to_string().contains("truncation"), "{err}");
+
+        std::fs::write(
+            &tok_path,
+            r#"{"truncation": null, "padding": {"strategy": "BatchLongest"}}"#,
+        )
+        .unwrap();
+        let err = super::validate_tokenizer_file(&dir).expect_err("must reject padding");
+        assert!(err.to_string().contains("padding"), "{err}");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

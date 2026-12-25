@@ -229,6 +229,7 @@ fn load_engine(config: &Config) -> Result<Arc<LayaEngine>> {
             config.model_dir.display()
         );
     }
+    crate::inference::validate_tokenizer_file(&config.model_dir)?;
 
     let execution_provider = match config.device.as_str() {
         "cuda" | "gpu" => LayaExecutionProvider::Cuda,

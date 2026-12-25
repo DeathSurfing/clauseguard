@@ -71,6 +71,7 @@ impl LocalInference {
                 tokenizer_path.display()
             );
         }
+        crate::inference::validate_tokenizer_file(model_dir)?;
         let tokenizer_config = tokenizer_dir.join("tokenizer_config.json");
         let tokenizer = HfTokenizer::from_file_with_config(
             &tokenizer_path,
