@@ -18,7 +18,7 @@ use std::{
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::audit::AuditProgress;
+use crate::audit::{AuditPhase, AuditProgress};
 
 /// How long a finished or abandoned job stays readable. The browser polls
 /// immediately, so this is only a safety net against leaked memory.
@@ -39,6 +39,7 @@ pub enum JobStatus {
 
 #[derive(Debug, Clone, Copy, Default, Serialize)]
 pub struct JobProgress {
+    pub phase: AuditPhase,
     pub clause: usize,
     pub clauses: usize,
     pub rule: usize,
@@ -50,6 +51,7 @@ pub struct JobProgress {
 impl JobProgress {
     pub fn from_audit(progress: AuditProgress) -> Self {
         Self {
+            phase: progress.phase,
             clause: progress.clause,
             clauses: progress.clauses,
             rule: progress.rule,

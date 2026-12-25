@@ -12,7 +12,7 @@ use serde::Serialize;
 use tokio::sync::RwLock;
 use uuid::Uuid;
 
-use crate::api::ApiError;
+use crate::{api::ApiError, clause_type::ClauseTyping};
 
 use super::{
     ClauseRecord, DocumentStatus, DocumentSummary, FindingRecord, FindingStatus, JobRecord,
@@ -44,6 +44,7 @@ pub struct StoredDocument {
     pub blocks: Vec<Block>,
     pub clauses: Vec<ClauseRecord>,
     pub findings: Vec<FindingRecord>,
+    pub clause_types: HashMap<Uuid, ClauseTyping>,
     pub audited: bool,
 }
 
@@ -59,6 +60,7 @@ pub struct Snapshot {
 pub struct FindingsSnapshot {
     pub clauses: Vec<ClauseRecord>,
     pub findings: Vec<FindingRecord>,
+    pub clause_types: HashMap<Uuid, ClauseTyping>,
     pub audited: bool,
 }
 
@@ -96,6 +98,7 @@ impl DocumentStore {
             blocks: document.blocks,
             clauses: document.clauses,
             findings: Vec::new(),
+            clause_types: HashMap::new(),
             audited: false,
         };
         self.inner
@@ -211,7 +214,14 @@ impl DocumentStore {
         }
     }
 
-    pub async fn complete_job(&self, job_id: Uuid, findings: Vec<FindingRecord>) {
+    /// Store the results. `steps` replaces the estimated total the job began with.
+    pub async fn complete_job(
+        &self,
+        job_id: Uuid,
+        findings: Vec<FindingRecord>,
+        clause_types: HashMap<Uuid, ClauseTyping>,
+        steps: usize,
+    ) {
         let mut inner = self.inner.write().await;
         let Some(document_id) = inner.jobs.get(&job_id).map(|job| job.document_id) else {
             return;
@@ -234,13 +244,15 @@ impl DocumentStore {
         }
         if let Some(document) = inner.documents.get_mut(&document_id) {
             document.findings = findings;
+            document.clause_types = clause_types;
             document.audited = true;
             document.summary.latest_job_id = Some(job_id);
             document.summary.latest_job_status = Some(JobStatus::Succeeded);
         }
         if let Some(job) = inner.jobs.get_mut(&job_id) {
             job.status = JobStatus::Succeeded;
-            job.done = job.total;
+            job.total = steps;
+            job.done = steps;
             job.error = None;
         }
         inner.active_jobs.remove(&document_id);
@@ -271,6 +283,7 @@ impl DocumentStore {
             .map(|document| FindingsSnapshot {
                 clauses: document.clauses.clone(),
                 findings: document.findings.clone(),
+                clause_types: document.clause_types.clone(),
                 audited: document.audited,
             })
     }

@@ -1,5 +1,7 @@
 //! HTTP surface for document upload, audit jobs, findings, and decisions.
 
+use std::collections::HashMap;
+
 use axum::{
     extract::{Multipart, Path, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
@@ -14,6 +16,7 @@ use uuid::Uuid;
 use crate::{
     api::ApiError,
     audit::{self, AuditRequest, AuditResponse},
+    clause_type::ClauseTyping,
     config::Config,
     extract::{extract_docx, read_multipart, supported_language},
     playbook::Playbook,
@@ -58,6 +61,9 @@ pub struct FindingsResponse {
 #[derive(Debug, Serialize)]
 pub struct ClauseFindings {
     pub clause: ClauseRecord,
+    /// `None` when the caller named the rules.
+    pub clause_type: Option<ClauseTyping>,
+    pub requires_review: bool,
     pub findings: Vec<FindingRecord>,
 }
 
@@ -138,7 +144,13 @@ pub async fn start_audit(
         return Err(ApiError::not_found(format!("document {id} not found")));
     };
     let rules = audit::select_rules(&state.playbook, request.rules.as_deref())?;
-    let total = snapshot.clauses.len() * rules.len();
+    // Without named rules the total is an estimate until the types are known;
+    // the finished job carries the real count.
+    let total = if request.rules.is_some() {
+        snapshot.clauses.len() * rules.len()
+    } else {
+        audit::estimated_total(snapshot.clauses.len())
+    };
     let language = audit_language(
         &state.playbook,
         request.language.as_deref(),
@@ -205,7 +217,7 @@ pub async fn findings(
 
     let clauses_src = snapshot.clauses;
     let findings_src = snapshot.findings;
-    let clauses = group_findings(clauses_src, &findings_src);
+    let clauses = group_findings(clauses_src, &snapshot.clause_types, &findings_src);
 
     Ok(Json(FindingsResponse {
         document_id: id,
@@ -309,8 +321,13 @@ async fn run_audit(state: AppState, job_id: Uuid, clause_ids: Vec<Uuid>, request
     let result = tokio::task::spawn_blocking(move || audit::run(&task_state, request)).await;
     match result {
         Ok(Ok(response)) => {
+            let steps = response.summary.model_calls;
+            let types = types_from_response(&response, &clause_ids);
             let findings = findings_from_response(response, &clause_ids);
-            state.documents.complete_job(job_id, findings).await;
+            state
+                .documents
+                .complete_job(job_id, findings, types, steps)
+                .await;
         }
         Ok(Err(error)) => state.documents.fail_job(job_id, error.to_string()).await,
         Err(error) => {
@@ -361,20 +378,44 @@ pub(crate) fn findings_from_response(
     records
 }
 
+/// The type of every classified clause, keyed by clause id.
+pub(crate) fn types_from_response(
+    response: &AuditResponse,
+    clause_ids: &[Uuid],
+) -> HashMap<Uuid, ClauseTyping> {
+    response
+        .clauses
+        .iter()
+        .zip(clause_ids)
+        .filter_map(|(clause, id)| clause.clause_type.clone().map(|typing| (*id, typing)))
+        .collect()
+}
+
 /// Group flat findings under the clause they belong to, in clause order.
 pub(crate) fn group_findings(
     clauses: Vec<ClauseRecord>,
+    types: &HashMap<Uuid, ClauseTyping>,
     findings: &[FindingRecord],
 ) -> Vec<ClauseFindings> {
     clauses
         .into_iter()
         .map(|clause| {
-            let findings = findings
+            let findings: Vec<FindingRecord> = findings
                 .iter()
                 .filter(|finding| finding.clause_id == clause.id)
                 .cloned()
                 .collect();
-            ClauseFindings { clause, findings }
+            let clause_type = types.get(&clause.id).cloned();
+            let requires_review = clause_type
+                .as_ref()
+                .is_some_and(|typing| typing.requires_review)
+                || findings.iter().any(|finding| finding.requires_review);
+            ClauseFindings {
+                clause,
+                clause_type,
+                requires_review,
+                findings,
+            }
         })
         .collect()
 }
