@@ -71,22 +71,54 @@ def sinusoid(value, size=DEPTH_FEATURES):
     return torch.cat([angles.sin(), angles.cos()], -1)
 
 
+class LayerLoopMod(nn.Module):
+    """ELR Eq. 4 per-layer loop conditioning: AdaLN scale/shift, a loop-gated
+    low-rank adapter, and an output residual scale. Zero-initialised so every
+    layer starts as the exact identity modification of the pretrained layer."""
+
+    def __init__(self, hidden_size, cond_dim=64, rank=32):
+        super().__init__()
+        self.to_mod = nn.Linear(cond_dim, 3 * hidden_size)
+        self.adapter_down = nn.Linear(hidden_size, rank, bias=False)
+        self.adapter_up = nn.Linear(rank, hidden_size, bias=False)
+        self.adapter_gate = nn.Linear(cond_dim, rank)
+        for zero in (self.to_mod.weight, self.to_mod.bias, self.adapter_gate.weight, self.adapter_gate.bias):
+            nn.init.zeros_(zero)
+
+    def forward(self, state, cond, run_layer):
+        gamma, beta, alpha = self.to_mod(cond).to(state.dtype).chunk(3, -1)
+        gate = self.adapter_gate(cond).to(state.dtype)
+        inv_rms = state.float().pow(2).mean(-1, keepdim=True).add(1e-6).rsqrt()
+        normed = (state.float() * inv_rms).to(state.dtype)
+        modulated = state + (gamma * normed + beta) + self.adapter_up(gate * self.adapter_down(normed))
+        return state + (1.0 + alpha) * (run_layer(modulated) - modulated)
+
+
 class LoopStep(nn.Module):
     """Everything looping adds to a standard checkpoint: the learned gate and the
-    loop conditioning. Kept small because there is little training data: the gate is
-    low-rank, and only the block's entry and exit are conditioned."""
+    loop conditioning. When `per_layer` is set (ELR Eq. 4), each recurrent and
+    output layer also gets its own loop-conditioned AdaLN + low-rank adapter."""
 
     CONDITION, GATE_RANK = 32, 16
 
-    def __init__(self, hidden_size):
+    def __init__(self, hidden_size, block_layers=0, output_layers=0, per_layer=None):
         super().__init__()
-        self.condition = nn.Sequential(nn.Linear(2 * DEPTH_FEATURES, self.CONDITION), nn.SiLU())
-        self.heads = nn.Linear(self.CONDITION, 4 * hidden_size)
+        cond_dim = per_layer["cond_dim"] if per_layer else self.CONDITION
+        self.condition = nn.Sequential(nn.Linear(2 * DEPTH_FEATURES, cond_dim), nn.SiLU())
+        self.heads = nn.Linear(cond_dim, 4 * hidden_size)
         self.gate_down = nn.Linear(hidden_size, self.GATE_RANK, bias=False)
         self.gate_up = nn.Linear(self.GATE_RANK, hidden_size)
         self.rate = nn.Parameter(torch.zeros(hidden_size))
         for zero in (self.heads.weight, self.heads.bias, self.gate_up.weight, self.gate_up.bias):
             nn.init.zeros_(zero)
+        if per_layer:
+            rank = per_layer["rank"]
+            self.block_mods = nn.ModuleList(
+                [LayerLoopMod(hidden_size, cond_dim, rank) for _ in range(block_layers)]
+            )
+            self.output_mods = nn.ModuleList(
+                [LayerLoopMod(hidden_size, cond_dim, rank) for _ in range(output_layers)]
+            )
 
     def start(self, strength):
         """Sets how far an extra loop moves the state before any training. From zero,
@@ -94,9 +126,11 @@ class LoopStep(nn.Module):
         with torch.no_grad():
             self.heads.bias.chunk(4)[3].fill_(strength)
 
-    def forward(self, state, block_input, block, loop, loops, max_loops):
-        point = torch.tensor([loop / loops, loops / max_loops], device=state.device)
-        condition = self.condition(sinusoid(point).reshape(1, 1, -1).to(self.heads.weight.dtype))
+    def embed(self, loop, loops, max_loops, device):
+        point = torch.tensor([loop / loops, loops / max_loops], device=device)
+        return self.condition(sinusoid(point).reshape(1, 1, -1).to(self.heads.weight.dtype))
+
+    def step(self, state, block_input, block, condition):
         scale, shift, inject, leave = self.heads(condition).to(state.dtype).chunk(4, -1)
         mixed = state + block_input
 
@@ -109,6 +143,10 @@ class LoopStep(nn.Module):
         gate = torch.sigmoid(self.gate_up(self.gate_down(unit))) * nn.functional.softplus(self.rate)
         return state + leave * gate.to(state.dtype) * (block(entry) - state)
 
+    def forward(self, state, block_input, block, loop, loops, max_loops):
+        condition = self.embed(loop, loops, max_loops, state.device)
+        return self.step(state, block_input, block, condition)
+
 
 class LoopedModernBert(ModernBertModel):
     """ModernBERT that runs layers `[start, start + length)` `loops` times."""
@@ -118,7 +156,13 @@ class LoopedModernBert(ModernBertModel):
         with common._no_init_weights():
             encoder = cls._from_config(config, attn_implementation="sdpa")
         encoder.loop = dict(loop)
-        encoder.looping = LoopStep(config.hidden_size)
+        output_layers = config.num_hidden_layers - (loop["start"] + loop["length"])
+        encoder.looping = LoopStep(
+            config.hidden_size,
+            block_layers=loop["length"],
+            output_layers=output_layers,
+            per_layer=loop.get("per_layer"),
+        )
         return encoder
 
     def forward(self, input_ids=None, attention_mask=None, position_ids=None, **_):
@@ -130,19 +174,42 @@ class LoopedModernBert(ModernBertModel):
                  "sliding_attention": create_bidirectional_sliding_window_mask(**inputs)}
         rotary = {kind: self.rotary_emb(hidden, position_ids, kind) for kind in set(self.config.layer_types)}
 
-        def run(state, layers):
-            for layer in layers:
+        def run(state, layers, mods=None, cond=None):
+            for idx, layer in enumerate(layers):
                 kind = layer.attention_type
-                state = layer(state, attention_mask=masks[kind], position_embeddings=rotary[kind])
+                call = lambda x, _l=layer, _k=kind: _l(x, attention_mask=masks[_k], position_embeddings=rotary[_k])
+                state = mods[idx](state, cond, call) if mods is not None else call(state)
             return state
 
-        start, stop, loops = self.loop["start"], self.loop["start"] + self.loop["length"], self.loop["loops"]
+        start, stop = self.loop["start"], self.loop["start"] + self.loop["length"]
+        loops, max_loops = self.loop["loops"], self.loop["max_loops"]
+        per_layer = bool(self.loop.get("per_layer")) and self.looping is not None
         block = self.layers[start:stop]
         block_input = run(hidden, self.layers[:start])
-        state = run(block_input, block)
-        for i in range(2, loops + 1):
-            state = self.looping(state, block_input, lambda x: run(x, block), i, loops, self.loop["max_loops"])
-        return BaseModelOutput(last_hidden_state=self.final_norm(run(state, self.layers[stop:])))
+        if per_layer:
+            cond1 = self.looping.embed(1, loops, max_loops, hidden.device)
+            state = run(block_input, block, self.looping.block_mods, cond1)
+            loop_states = [state]
+            for i in range(2, loops + 1):
+                cond_i = self.looping.embed(i, loops, max_loops, hidden.device)
+                state = self.looping.step(
+                    state, block_input,
+                    lambda x, _c=cond_i: run(x, block, self.looping.block_mods, _c),
+                    cond_i,
+                )
+                loop_states.append(state)
+            cond_out = self.looping.embed(loops, loops, max_loops, hidden.device)
+            out = run(state, self.layers[stop:], self.looping.output_mods, cond_out)
+        else:
+            state = run(block_input, block)
+            loop_states = [state]
+            for i in range(2, loops + 1):
+                state = self.looping(state, block_input, lambda x: run(x, block), i, loops, max_loops)
+                loop_states.append(state)
+            out = run(state, self.layers[stop:])
+        if not torch.jit.is_tracing() and not torch.compiler.is_compiling():
+            self._loop_states = loop_states
+        return BaseModelOutput(last_hidden_state=self.final_norm(out))
 
 
 def build_model(cfg, encoder_dir=None, **kwargs):
@@ -200,7 +267,9 @@ def source_layers(kinds, layout):
     if first + length > end:
         raise ValueError(f"layout {layout} needs more layers than the teacher's {len(kinds)}")
     period = kinds.index("full_attention", 1)
-    if first % period or length % period or end % period:
+    # Allow a 1-layer global input (`first == 1` when layer 0 is global) so compact
+    # 5-layer layouts such as 1/3/1 work while keeping the repeating global/sliding block.
+    if (first % period and not (first == 1 and kinds[0] == "full_attention")) or length % period or end % period:
         raise ValueError(f"each part of layout {layout} must start on a global attention layer")
     block = []
     for slot in range(length):
@@ -212,13 +281,15 @@ def source_layers(kinds, layout):
     return [*range(first), *block, *range(end, len(kinds))]
 
 
-def from_teacher(teacher, cfg, layout, loops):
+def from_teacher(teacher, cfg, layout, loops, per_layer=None):
     """A looped student whose every layer is a copy of a teacher layer."""
     kinds = list(teacher.encoder.config.layer_types)
     sources = source_layers(kinds, layout)
     config = AutoConfig.for_model(**{**teacher.encoder.config.to_dict(), "num_hidden_layers": len(sources),
                                      "layer_types": [kinds[i] for i in sources]})
     loop = {"start": layout[0], "length": layout[1], "loops": loops, "max_loops": loops, "source_layers": sources}
+    if per_layer:
+        loop["per_layer"] = dict(per_layer)
     student = common.DecisionModel(LoopedModernBert.build(config, loop), cfg.get("head_layers", 2),
                                    len(cfg.get("act_costs", {})) + 1, no_init=True)
     weights = {f"encoder.looping.{name}": value.clone() for name, value in student.encoder.looping.state_dict().items()}
@@ -229,6 +300,25 @@ def from_teacher(teacher, cfg, layout, loops):
                 weights[f"encoder.layers.{sources.index(int(layer))}.{rest}"] = value.clone()
         else:
             weights[name] = value.clone()
+    student.load_state_dict(weights, strict=True)
+    return student.float(), dict(cfg, loop=loop)
+
+
+def graft_loop(plain, cfg, layout, loops, teacher_kinds, per_layer=None):
+    """Attach a zero-initialised loop onto a trained plain 1-loop checkpoint
+    (ELR Section 3.4 delayed mixed-depth schedule)."""
+    first, length, last = layout
+    if first + length + last != len(plain.encoder.layers):
+        raise SystemExit(f"layout {layout} does not match {len(plain.encoder.layers)} layers in the starting checkpoint")
+    sources = source_layers(teacher_kinds, layout)
+    loop = {"start": first, "length": length, "loops": loops, "max_loops": loops, "source_layers": sources}
+    if per_layer:
+        loop["per_layer"] = dict(per_layer)
+    student = common.DecisionModel(LoopedModernBert.build(plain.encoder.config, loop), cfg.get("head_layers", 2),
+                                   len(cfg.get("act_costs", {})) + 1, no_init=True)
+    weights = {f"encoder.looping.{name}": value.clone() for name, value in student.encoder.looping.state_dict().items()}
+    for name, value in plain.state_dict().items():
+        weights[name] = value.clone()
     student.load_state_dict(weights, strict=True)
     return student.float(), dict(cfg, loop=loop)
 
@@ -289,17 +379,46 @@ def hidden_loss(ours, target, attention):
 
 
 class Answers:
-    """Runs a model and keeps its encoder output beside the logits."""
+    """Runs a model and keeps its encoder output (and optionally per-layer outputs)
+    beside the logits."""
 
-    def __init__(self, model):
+    def __init__(self, model, capture_layers=False):
         self.model = model
+        self.capture_layers = capture_layers
+        self.layer_hiddens = {}
         model.encoder.register_forward_hook(lambda _m, _i, out: setattr(self, "hidden", out.last_hidden_state))
+        if capture_layers:
+            for idx, layer in enumerate(model.encoder.layers):
+                layer.register_forward_hook(
+                    lambda _m, _i, out, _idx=idx: self.layer_hiddens.__setitem__(
+                        _idx, out[0] if isinstance(out, tuple) else out
+                    )
+                )
 
     def __call__(self, inputs, loops=None):
         if loops is not None:
             self.model.encoder.loop["loops"] = loops
         logits, _ = self.model(*inputs)
+        if self.capture_layers:
+            return logits.float(), self.hidden, dict(self.layer_hiddens)
         return logits.float(), self.hidden
+
+
+def trajectory_loss(student_states, teacher_layers, loop_cfg, attention):
+    """Align each loop's output `s_i` (`i = 1..k`) to the teacher layer at depth
+    fraction `i/k` across the recurrent span (Dooop-style depth trajectory)."""
+    sources = loop_cfg.get("source_layers")
+    if not student_states or not teacher_layers or not sources:
+        return None
+    start, stop = loop_cfg["start"], loop_cfg["start"] + loop_cfg["length"]
+    start_t = sources[start - 1]
+    end_t = sources[stop] - 1
+    k = len(student_states)
+    total = 0.0
+    for i, state in enumerate(student_states, start=1):
+        target_idx = round(start_t + (i / k) * (end_t - start_t))
+        total = total + hidden_loss(state, teacher_layers[target_idx], attention)
+    return total / k
 
 
 def step_loss(student, teacher_out, inputs, batch, loops, max_loops, args):
@@ -307,7 +426,8 @@ def step_loss(student, teacher_out, inputs, batch, loops, max_loops, args):
 
     - the real label, where a row has one
     - the teacher's answer and encoder output, when there is a teacher
-    - the student's own answer with one loop more, as a fixed target
+    - intermediate teacher-layer trajectory alignment, when `trajectory_weight > 0`
+    - the student's own answer with one loop more, when `depth_weight > 0`
     """
     mask, labelled = batch["marker_mask"], batch["labelled"]
     logits, hidden = student(inputs, loops)
@@ -316,7 +436,14 @@ def step_loss(student, teacher_out, inputs, batch, loops, max_loops, args):
         loss = loss + args.label_weight * soft_ce_loss(logits[labelled], batch["target"][labelled], mask[labelled])
     if teacher_out is not None:
         loss = loss + args.teacher_weight * cross_kl(teacher_out[0], logits, mask, args.temperature)
-        loss = loss + args.hidden_weight * hidden_loss(hidden, teacher_out[1], batch["attention_mask"])
+        if args.hidden_weight:
+            loss = loss + args.hidden_weight * hidden_loss(hidden, teacher_out[1], batch["attention_mask"])
+        traj_weight = getattr(args, "trajectory_weight", 0.0)
+        if traj_weight and len(teacher_out) > 2 and teacher_out[2]:
+            loop_states = getattr(student.model.encoder, "_loop_states", None)
+            traj = trajectory_loss(loop_states, teacher_out[2], student.model.encoder.loop, batch["attention_mask"])
+            if traj is not None:
+                loss = loss + traj_weight * traj
     if args.depth_weight and loops < max_loops:
         with torch.no_grad():
             deeper, _ = student(inputs, loops + 1)
@@ -359,12 +486,21 @@ def train(student, teacher, tok, items, cfg, args, device, on_epoch_end):
          for k in groups if groups[k]], fused=device.type == "cuda")
     torch.manual_seed(args.seed)
     generator = torch.Generator().manual_seed(args.seed)
-    ours, theirs = Answers(student), Answers(teacher) if teacher is not None else None
+    capture_layers = bool(getattr(args, "trajectory_weight", 0.0)) and teacher is not None
+    ours = Answers(student)
+    theirs = Answers(teacher, capture_layers=capture_layers) if teacher is not None else None
     encoded = [encode(tok, item, cfg) for item in items]
     lengths = [len(row["ids"]) for row in encoded]
     batches = len(length_batches(lengths, args.micro_batch, random.Random(0)))
     updates = math.ceil(batches / args.grad_accum) * args.epochs
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=updates, eta_min=1e-6)
+
+    def slice_teacher(teacher_out, part):
+        if teacher_out is None:
+            return None
+        if len(teacher_out) == 2:
+            return (teacher_out[0][part], teacher_out[1][part])
+        return (teacher_out[0][part], teacher_out[1][part], {k: v[part] for k, v in teacher_out[2].items()})
 
     def step(chosen):
         batch = common.collate_items([[encoded[i] for i in chosen]], tok.pad_token_id)
@@ -375,15 +511,17 @@ def train(student, teacher, tok, items, cfg, args, device, on_epoch_end):
             with torch.no_grad():
                 teacher_out = theirs([batch[name] for name in INPUTS])
         # Part of every update runs one loop beside rows at the drawn count, so the
-        # fast setting is protected in each step (the paper's rank override).
-        loops = int(torch.randint(1, args.loops + 1, (1,), generator=generator))
+        # fast setting is protected in each step (the paper's rank override). When
+        # single_share > 0, sample the rest from 2..K so every depth gets even coverage.
         single = round(args.single_share * len(chosen)) if args.loops > 1 else 0
+        low = 2 if single > 0 and args.loops > 1 else 1
+        loops = int(torch.randint(low, args.loops + 1, (1,), generator=generator))
         loss = 0.0
         for part, k in ((slice(0, single), 1), (slice(single, len(chosen)), loops)):
             size = len(chosen[part])
             if size:
                 rows = {name: value[part] for name, value in batch.items()}
-                fixed = None if teacher_out is None else [value[part] for value in teacher_out]
+                fixed = slice_teacher(teacher_out, part)
                 loss = loss + size / len(chosen) * step_loss(
                     ours, fixed, [rows[name] for name in INPUTS], rows, k, args.loops, args)
         return loss
@@ -466,7 +604,13 @@ def main():
     parser.add_argument("--label-weight", type=float, default=1.0)
     parser.add_argument("--teacher-weight", type=float, default=1.0)
     parser.add_argument("--hidden-weight", type=float, default=1.0)
+    parser.add_argument("--trajectory-weight", type=float, default=0.0,
+                        help="align intermediate loop states s_i to teacher layers along depth i/k")
     parser.add_argument("--depth-weight", type=float, default=0.5, help="pull towards one loop more")
+    parser.add_argument("--per-layer", action="store_true",
+                        help="add ELR Eq. 4 per-layer AdaLN + loop-gated low-rank adapters")
+    parser.add_argument("--cond-dim", type=int, default=64, help="conditioning dim when --per-layer is set")
+    parser.add_argument("--adapter-rank", type=int, default=32, help="low-rank adapter dim when --per-layer is set")
     parser.add_argument("--temperature", type=float, default=2.0, help="softens the teacher's answers")
     parser.add_argument("--single-share", type=float, default=0.25, help="rows of every batch forced to one loop")
     parser.add_argument("--holdout", type=float, default=0.05, help="share of transfer clauses kept out of training")
@@ -479,12 +623,21 @@ def main():
     teacher, tok, cfg = load_any(teacher_dir)
     if "loop" in cfg or cfg.get("compress"):
         raise SystemExit("the teacher must be a standard checkpoint")
+    per_layer = {"cond_dim": args.cond_dim, "rank": args.adapter_rank} if args.per_layer else None
     if args.start:
         student, student_cfg = resume(checkpoint_dir(args.start), tok)
-        loop = student_cfg.get("loop") or {"max_loops": 1, "length": 0}
-        args.loops, args.layout = loop["max_loops"], None
+        if "loop" not in student_cfg and args.loops > 1:
+            # Delayed mixed-depth training (ELR Section 3.4): graft loop onto a trained plain run.
+            student, student_cfg = graft_loop(
+                student, student_cfg, args.layout, args.loops,
+                list(teacher.encoder.config.layer_types), per_layer=per_layer,
+            )
+            student.encoder.looping.start(args.loop_start)
+        else:
+            loop = student_cfg.get("loop") or {"max_loops": 1, "length": 0}
+            args.loops, args.layout = loop["max_loops"], None
     else:
-        student, student_cfg = from_teacher(teacher, cfg, args.layout, args.loops)
+        student, student_cfg = from_teacher(teacher, cfg, args.layout, args.loops, per_layer=per_layer)
         if args.loops > 1:
             student.encoder.looping.start(args.loop_start)
     block = (student_cfg.get("loop") or {"length": 0})["length"]

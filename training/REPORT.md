@@ -348,3 +348,70 @@ recipe:
 | Hashed n-gram embedding table (32k–64k) | ~180 MiB | 38–42 | Far worse than vocabulary trimming before retraining |
 | Tensor-train / low-rank factorisation (arXiv 2306.01076) | 639–1,052 MiB | 70–84 | Severe accuracy collapse before retraining; left off |
 | Memory-mapped external data (`model.onnx.data`) | 1,263 MiB | 0 | Saves RAM on desktop CPU, not download size for browsers |
+
+---
+
+## 9. Follow-up: Fixing the Looped Transformer (ELR Eq. 4 + Trajectory Distillation)
+
+Inspection of the first looped checkpoints (`small-loop-s0/s1`, `small-depth-s0/s1`)
+revealed four root causes behind their lack of depth scaling:
+
+1. **Loop-collapsing loss:** Setting `--depth-weight 0.5` and full final-layer
+   `hidden_loss` on every loop from step 0 trained the shared block `R` to behave
+   as an identity map (`R(s_1) ≈ s_1`), leaving `mean_logit_diff(k=1→3)` at just
+   `0.046–0.113` (< 1% of the logit scale).
+2. **Missing per-layer loop conditioning (ELR Eq. 4):** `LoopStep` only modulated
+   the outer entry/exit of the block, and loop 1 was never conditioned on `k`, so
+   pass 1 could not specialize differently for `k=1` vs. `k=4`.
+3. **No intermediate teacher-layer alignment:** Every loop targeted only the
+   teacher's final layer instead of aligning loop `i` of `k` to the teacher's
+   intermediate depth `i/k`.
+4. **Saturated unique-layer budget (`3/6/1` = 10 layers):** 10 unique layers
+   already matched or beat the 22-layer teacher in 1 pass, leaving no headroom
+   for loops 2–3.
+
+We implemented ELR Eq. 4 per-layer AdaLN + loop-gated rank-32 adapters
+(`--per-layer`), intermediate teacher-layer trajectory alignment
+(`--trajectory-weight 1.0`, aligning `s_i` to teacher layers along `i/k`),
+`--depth-weight 0`, uniform depth sampling with one-loop override, and a compact
+5-layer layout (`1/3/1`: `[0]` + 3-layer recurrent block + `[21]`, 25.1M layer
+params + 1.0M loop adapters).
+
+### 9.1 Controlled 5-layer validation comparison (held-out transfer = 1,036 questions; test split NOT re-read)
+
+| Model | Unique Layers | Effective Depth | Val loss | Val type (of 225) | Held-out `mean_kl` (↓ better) | Held-out Type / Dec Agreement |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `tiny5-plain-s0` (5L baseline) | 5 | 5L | 0.5998 | 208/225 | `0.6780` | `82.2%` / `71.0%` |
+| `tiny5-elr-s0` (`k=1`) | 5 | 5L | 0.7483 | 201/225 | **`0.6185`** | `84.2%` / `75.3%` |
+| `tiny5-elr-s0` (`k=2`) | 5 | 8L | 0.7460 | 203/225 | **`0.5975`** | **`85.3%`** / **`76.8%`** |
+| **`tiny5-elr-s0` (`k=3`)** | **5** | **11L** | **0.7250** | 200/225 | **`0.5762`** | **`84.9%` / `76.1%`** |
+| `tiny5-elr-s0` (`k=4`) | 5 | 14L | 0.7492 | 203/225 | `0.5907` | `84.6%` / `76.1%` |
+| `tiny5-depth-s0` (`k=1→2→3→4`) | 5 | 5L→14L | 0.774→0.750 | 205/225 | `0.794→0.744` | `86.9%–87.3%` / `70.7%–71.4%` |
+| *Ref: `small-plain-s0` (10L)* | *10* | *10L* | *0.6554* | *209/225* | *`0.5884`* | *`87.6%` / `74.5%`* |
+
+- **Loop activity:** `max_logit_diff(k=1→3)` rose **20.6×** (`0.37 → 7.69`) and
+  `mean_logit_diff` rose **5.5×** (`0.11 → 0.62`).
+- **Beats both plain baselines on held-out teacher KL:** `tiny5-elr-s0` had no
+  one-loop tax (`0.6185` vs `tiny5-plain-s0` `0.6780`), improved monotonically
+  from `k=1 → k=2 → k=3`, and at `k=3` (`0.5762`, 11 effective layers from 5
+  unique layers) beat even the 10-unique-layer `small-plain-s0` (`0.5884`) with
+  half the encoder layer weights.
+- **DoRy depth distillation (`tiny5-depth-s0`):** Produced a clean monotonic
+  staircase across all 4 loops (`val_loss` `0.7742 → 0.7587 → 0.7529 → 0.7497`,
+  `teacher_kl` gap `+0.0499`, `clause_type` up to `205/225`), though extra epochs
+  raised overall KL relative to `tiny5-elr-s0`.
+
+### 9.2 Compact ONNX export, parity & 40-clause benchmark (`tiny5-elr-s0-48k-k3-int8`)
+
+| Metric | `tiny5-elr-s0-48k-k3-int8` (5L × 3 loops = 11L, 48k vocab, int8 L1) |
+| --- | --- |
+| Disk size | **`84.1 MiB`** (`15.0×` smaller than `base`) |
+| Total parameters | `77.9 M` (`25.1M` layers + `1.0M` loop adapters + `36.9M` emb + `15.0M` head) |
+| Load time / Model peak RAM (8 cores) | `0.33 s` / `197 MiB` |
+| PyTorch vs ONNX (`export_onnx.py --verify`) | 36/36 shapes OK; 40/40 same answer, max logit diff `3.34e-5` |
+| Server vs on-device parity (`contract40`) | **0 diffs** across 211 numbers, 40 clauses, 32 findings |
+| Rust `MODEL_DIR` vs Python (`val.jsonl`, 63 checks) | **0 mismatches**, max probability diff **`0.0`** |
+| 40-clause CPU benchmark (8 cores, 3 runs) | `115.23 s` → **`17.66 s`** (`6.5×` faster; `8.9×` vs `base` before; `72` calls, `136` rows) |
+
+*To keep the single `--final` test-split read in Section 5 pristine, `tiny5-elr-s0`
+was not evaluated on `test.jsonl`.*

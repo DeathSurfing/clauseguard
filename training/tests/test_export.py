@@ -96,3 +96,26 @@ def test_clean_tokenizer_strips_baked_in_truncation_and_padding(tmp_path):
     cleaned = json.loads(tok_path.read_text(encoding="utf-8"))
     assert cleaned["truncation"] is None and cleaned["padding"] is None
     assert export.clean_tokenizer(tmp_path) is False
+
+
+@pytest.mark.parametrize("loops", [1, 3])
+def test_per_layer_looped_graph_exports_to_onnx_cleanly(teacher, tmp_path, loops):  # noqa: F811
+    import onnxruntime
+
+    model, _ = looped.from_teacher(
+        teacher, {"head_layers": 1, "max_len": 64, "head_max_len": 32, "act_costs": {"escalate": 0.5}},
+        (1, 3, 1), 3, per_layer={"cond_dim": 16, "rank": 8},
+    )
+    wake(model)
+    model.eval().encoder.loop["loops"] = loops
+    inputs = batch()
+    path = tmp_path / "model.onnx"
+    torch.onnx.export(model, inputs, str(path), input_names=NAMES, output_names=["logits", "act_logits"],
+                      dynamo=True, opset_version=18, verbose=False)
+    session = onnxruntime.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+    taken = {i.name for i in session.get_inputs()}
+    found = session.run(None, {n: t.numpy() for n, t in zip(NAMES, inputs) if n in taken})
+    with torch.no_grad():
+        expected = model(*inputs)
+    valid = inputs[3].numpy()
+    assert np.abs(found[0] - expected[0].numpy())[valid].max() < 1e-4

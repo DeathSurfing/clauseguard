@@ -264,3 +264,53 @@ def test_rounding_scales_train_without_weight_decay(teacher, bits, monkeypatch):
     assert len(scales) == 1 and all(p.ndim == 0 or p.numel() == 1 for p in scales[0]["params"])
     counted = sum(len(g["params"]) for g in seen["groups"])
     assert counted == len(list(model.parameters())) and len(scales[0]["params"]) > 1
+
+
+def test_compact_five_layer_layout_keeps_global_and_sliding_order():
+    kinds = [KINDS[i % 3] for i in range(22)]
+    found = looped.source_layers(kinds, (1, 3, 1))
+    assert len(found) == 5 and found[0] == 0 and found[-1] == 21
+    assert [kinds[i] for i in found] == ["full_attention", "full_attention", "sliding_attention",
+                                         "sliding_attention", "full_attention"]
+
+
+def test_per_layer_conditioning_starts_identical_at_one_loop_and_trains_adapters(teacher, tmp_path):
+    from safetensors.torch import load_file, save_file
+
+    plain, plain_cfg = looped.from_teacher(teacher, CFG, (1, 3, 1), 1)
+    plain_cfg = looped.as_plain(plain, plain_cfg)
+    grafted, cfg = looped.graft_loop(
+        plain, plain_cfg, (1, 3, 1), 4, list(teacher.encoder.config.layer_types),
+        per_layer={"cond_dim": 16, "rank": 8},
+    )
+    inputs = batch()
+    with torch.no_grad():
+        grafted.eval()
+        grafted.encoder.loop["loops"] = 1
+        assert torch.equal(grafted(*inputs)[0], plain.eval()(*inputs)[0])
+        # Zero-init loop_start=0 means even k=4 starts identical to k=1 (exact ELR graft).
+        grafted.encoder.loop["loops"] = 4
+        assert torch.equal(grafted(*inputs)[0], plain(*inputs)[0])
+
+    # Trajectory distillation + label loss gives non-zero gradients to per-layer adapters.
+    grafted.train()
+    grafted.encoder.looping.start(0.5)
+    theirs = looped.Answers(teacher, capture_layers=True)
+    with torch.no_grad():
+        teacher_out = theirs(inputs)
+    w = SimpleNamespace(**{**vars(WEIGHTS), "trajectory_weight": 1.0, "hidden_weight": 0.0})
+    loss = looped.step_loss(looped.Answers(grafted), teacher_out, inputs, labels(inputs), 3, 4, w)
+    loss.backward()
+    assert grafted.encoder.looping.block_mods[0].adapter_gate.weight.grad.abs().sum() > 0
+    assert grafted.encoder.looping.output_mods[0].to_mod.weight.grad.abs().sum() > 0
+
+    # Round-trip safetensors save & reload.
+    wake(grafted)
+    save_file({k: v.contiguous() for k, v in grafted.state_dict().items()}, tmp_path / "model.safetensors")
+    grafted.encoder.config.save_pretrained(tmp_path / "encoder")
+    reloaded = looped.build_model(cfg, encoder_dir=str(tmp_path / "encoder"))
+    reloaded.load_state_dict(load_file(tmp_path / "model.safetensors"), strict=True)
+    with torch.no_grad():
+        grafted.eval().encoder.loop["loops"] = 3
+        reloaded.eval().encoder.loop["loops"] = 3
+        assert torch.equal(reloaded(*inputs)[0], grafted(*inputs)[0])
