@@ -13,6 +13,7 @@ from cgtrain import synthetic
 PB = P.load()
 MAPPING = D.load_mapping()
 TYPES = {option["id"] for option in PB["clause_types"]["options"]}
+TRANSFER = "distill/transfer.jsonl"
 RULES = {rule["id"]: rule for rule in PB["rules"]}
 
 
@@ -25,6 +26,7 @@ def built():
             json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()
         ]
         for path in D.OUT.glob("*/*.jsonl")
+        if path.parent.name != "distill"
     }
     return json.loads((D.OUT / "manifest.json").read_text(encoding="utf-8")), files
 
@@ -100,8 +102,10 @@ def text_of(row):
 
 def test_files_match_the_manifest(built):
     manifest, files = built
-    assert set(manifest["files"]) == set(files)
+    assert set(manifest["files"]) == {*files, TRANSFER}
     for name, info in manifest["files"].items():
+        if name == TRANSFER:
+            continue
         assert D.hashlib.sha256((D.OUT / name).read_bytes()).hexdigest() == info["sha256"], name
         assert len(files[name]) == info["rows"]
     assert manifest["playbook_version"] == PB["version"], "rebuild after a playbook change"
@@ -222,3 +226,59 @@ def test_every_rule_and_decision_has_training_rows(built):
         if row["task"] == "rule"
     }
     assert cells == {(rule, d) for rule in RULES for d in ("accept", "redline", "escalate")}
+
+
+# --- transfer set -----------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def transfer(built):
+    raw = (D.OUT / TRANSFER).read_bytes()
+    info = built[0]["files"][TRANSFER]
+    rows = [json.loads(line) for line in raw.decode("utf-8").splitlines()]
+    assert D.hashlib.sha256(raw).hexdigest() == info["sha256"] and len(rows) == info["rows"]
+    return rows
+
+
+def test_transfer_rows_carry_no_answers(built, transfer):
+    types, rules = P.type_questions(PB), P.rule_questions(PB)
+    tasks = Counter(row["task"] for row in transfer)
+    assert tasks["clause_type"] == tasks["rule"] and 4_000 <= tasks["rule"] <= 6_000
+    assert len({row["id"] for row in transfer}) == len(transfer)
+    keys = set(built[1]["core/train.jsonl"][0]) - {"expected", "gold"}
+    for row in transfer:
+        assert set(row) == keys
+        assert row["source"] != "ledgar"
+        assert row["questions"] == (rules if row["rule"] else types)
+        if row["rule"] and row["clause_type"] not in (None, "other"):
+            assert RULES[row["rule"]]["clause_type"] in row["clause_types"]
+
+
+def test_transfer_clauses_are_unseen_by_every_evaluation(built, transfer):
+    held_out = [
+        D.Clause("x", "", "", "", text_of(row), None, grams=D.trigrams(text_of(row)))
+        for name, rows in built[1].items()
+        if not name.endswith("train.jsonl")
+        for row in rows
+        if text_of(row)
+    ]
+    index = D.NearIndex([*held_out, *D.benchmark_clauses()])
+    ours, kept = {"redline_clause", "redline_agreement", "synthetic", "playbook_fallback"}, D.NearIndex()
+    clauses = [
+        D.Clause(row["id"], row["source"], "", "", text_of(row), None, grams=D.trigrams(text_of(row)))
+        for row in transfer
+        if text_of(row)
+    ]
+    for clause in sorted(clauses, key=lambda c: c.source not in ours):
+        assert not index.has(clause), clause.id
+        assert clause.source in ours or not kept.has(clause), clause.id
+        kept.add(clause)
+
+
+def test_the_near_copy_index_agrees_with_a_full_comparison(built):
+    rows = [row for row in built[1]["core/train.jsonl"] if text_of(row)][:150]
+    clauses = [D.Clause("x", "", "", "", text_of(r), None, grams=D.trigrams(text_of(r))) for r in rows]
+    for i, clause in enumerate(clauses):
+        others = clauses[:i]
+        full = any(D.overlap(clause.grams, o.grams) >= D.NEAR_DUPLICATE for o in others)
+        assert D.NearIndex(others).has(clause) == full

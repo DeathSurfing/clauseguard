@@ -19,6 +19,7 @@ import re
 from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 
 import pyarrow.parquet as pq
@@ -66,6 +67,10 @@ ARMS = {
 # Rows per source and clause type. "other" gets twice as many: it is the widest
 # class. Without a cap, 80,000 US provisions would drown the Indian clauses.
 EXTERNAL_CAP = {"train": 60, "validation": 12, "test": 20}
+# Clauses per source in the unlabelled transfer set. LEDGAR is left out because its
+# licence is unclear. These CUAD labels mark names and dates, not clauses.
+TRANSFER_CAP = {"cuad": 2_400, "alea": 2_400}
+NOT_CLAUSES = {"Parties", "Document Name", "Agreement Date", "Effective Date", "Expiration Date"}
 # Rows per dataset wording, so a wording repeated in many agreements does not
 # outweigh the rest.
 TEMPLATE_CAP = 8
@@ -156,7 +161,8 @@ class Clause:
     split: str
     template: str
     text: str
-    clause_type: str
+    # None only in the transfer set, for a source label we do not map.
+    clause_type: str | None
     language: str = "en"
     rule: str | None = None
     decision: str | None = None
@@ -167,7 +173,7 @@ class Clause:
 
     @property
     def clause_types(self) -> list[str]:
-        return [self.clause_type] + ([self.second_type] if self.second_type else [])
+        return [t for t in (self.clause_type, self.second_type) if t]
 
 
 # --- text -------------------------------------------------------------------
@@ -414,58 +420,127 @@ def cap_templates(clauses: list[Clause], stats: Counter) -> list[Clause]:
     return kept
 
 
-def to_rows(pb: dict, mapping: dict, clause: Clause, split: str) -> list[dict]:
-    base = {
+def one_row(pb: dict, clause: Clause, split: str, rule: str | None, answer: dict) -> dict:
+    """A clause-type row when `rule` is None, else a row for that rule."""
+    if rule is None:
+        state = P.render_type_prompt(pb, clause.text, clause.language)
+    else:
+        state = P.render_prompt(pb, rule, clause.text, clause.language)
+    return {
+        "id": f"{clause.id}:{rule or 'type'}",
         "source": clause.source,
         "split": split,
         "template": clause.template,
-    }
-    tail = {
+        "task": "rule" if rule else "clause_type",
+        "rule": rule,
         "clause_type": clause.clause_type,
         "clause_types": clause.clause_types,
         "language": clause.language,
         "needs_lawyer_review": clause.needs_lawyer_review,
+        "state": state,
+        "questions": P.rule_questions(pb) if rule else P.type_questions(pb),
+        **answer,
     }
+
+
+def to_rows(pb: dict, mapping: dict, clause: Clause, split: str) -> list[dict]:
     types = clause.clause_types
     # `expected` holds one answer, so a two-topic clause uses Laya's `gold` form.
-    answer = (
-        {"expected": {P.CLAUSE_TYPE_ID: types[0]}}
-        if len(types) == 1
-        else {"gold": {P.CLAUSE_TYPE_ID: {"probabilities": {t: 1 / len(types) for t in types}}}}
-    )
-    rows = [
-        {
-            "id": f"{clause.id}:type",
-            **base,
-            "task": "clause_type",
-            "rule": None,
-            **tail,
-            "state": P.render_type_prompt(pb, clause.text, clause.language),
-            "questions": P.type_questions(pb),
-            **answer,
-        }
-    ]
+    if len(types) == 1:
+        answer = {"expected": {P.CLAUSE_TYPE_ID: types[0]}}
+    else:
+        shares = {t: 1 / len(types) for t in types}
+        answer = {"gold": {P.CLAUSE_TYPE_ID: {"probabilities": shares}}}
+    rows = [one_row(pb, clause, split, None, answer)]
     if clause.decision:
         risk = P.rule(pb, clause.rule)["risk"][clause.decision]
         policy = mapping["review_rule"]
-        rows.append(
-            {
-                "id": f"{clause.id}:{clause.rule}",
-                **base,
-                "task": "rule",
-                "rule": clause.rule,
-                **tail,
-                "state": P.render_prompt(pb, clause.rule, clause.text, clause.language),
-                "questions": P.rule_questions(pb),
-                "expected": {
-                    "decision": clause.decision,
-                    # Laya reads a score answer as the level's index.
-                    "risk": pb["output_contract"]["risk"]["levels"].index(risk),
-                    "review": clause.decision in policy["decisions"] or risk in policy["risks"],
-                },
-            }
-        )
+        expected = {
+            "decision": clause.decision,
+            # Laya reads a score answer as the level's index.
+            "risk": pb["output_contract"]["risk"]["levels"].index(risk),
+            "review": clause.decision in policy["decisions"] or risk in policy["risks"],
+        }
+        rows.append(one_row(pb, clause, split, clause.rule, {"expected": expected}))
     return rows
+
+
+# --- unlabelled transfer set ------------------------------------------------
+
+
+class NearIndex:
+    """Finds a near-copy without comparing against every clause."""
+
+    def __init__(self, clauses: Iterable[Clause] = ()):
+        self.sizes: list[int] = []
+        self.where: dict[str, list[int]] = defaultdict(list)
+        for clause in clauses:
+            self.add(clause)
+
+    def add(self, clause: Clause) -> None:
+        for gram in clause.grams:
+            self.where[gram].append(len(self.sizes))
+        self.sizes.append(len(clause.grams))
+
+    def has(self, clause: Clause) -> bool:
+        shared = Counter(i for gram in clause.grams for i in self.where.get(gram, ()))
+        size = len(clause.grams)
+        return any(n / max(1, min(size, self.sizes[i])) >= NEAR_DUPLICATE for i, n in shared.items())
+
+
+def transfer_clauses(base: list[Clause], sealed: list[Clause], records: dict, stats: Counter):
+    """Clauses for a teacher model to label: our training clauses, then CUAD and
+    ALEA training contracts beyond the per-class caps."""
+    labels = {"cuad": CUAD_LABELS, "alea": ALEA_LABELS}
+    protected, kept = NearIndex(sealed), NearIndex(base)
+    out = list(base)
+    for source, cap in TRANSFER_CAP.items():
+        found: dict[str, tuple[str, str]] = {}
+        held_out = set()
+        for name, text, split in records[source]:
+            if split != "train":
+                held_out.add(normal(text))
+            elif name not in NOT_CLAUSES and LENGTH[0] <= len(text) <= LENGTH[1]:
+                found.setdefault(normal(text), (name, text))
+        by_label: dict[str, list[str]] = defaultdict(list)
+        for key in sorted(found, key=order_key):
+            if key not in held_out:
+                by_label[found[key][0]].append(found[key][1])
+        queues = [(name, iter(texts)) for name, texts in sorted(by_label.items())]
+        taken = 0
+        while queues and taken < cap:
+            for queue in list(queues):
+                text = next(queue[1], None)
+                if text is None:
+                    queues.remove(queue)
+                    continue
+                kind, must_contain = labels[source].get(queue[0], (None, None))
+                if must_contain and not re.search(must_contain, text, re.I):
+                    kind = None
+                digest = hashlib.sha256(text.encode()).hexdigest()[:12]
+                clause = Clause(
+                    f"{source}-{digest}", source, "train", f"{source}.{queue[0]}", text, kind
+                )
+                clause.grams = trigrams(text)
+                if protected.has(clause):
+                    stats[f"transfer {source}: near-copy of a held-out clause"] += 1
+                elif kept.has(clause):
+                    stats[f"transfer {source}: near-copy of a kept clause"] += 1
+                elif taken < cap:
+                    taken += 1
+                    kept.add(clause)
+                    out.append(clause)
+    return out
+
+
+def transfer_rows(pb: dict, clause: Clause) -> list[dict]:
+    """The same questions with no answers. `clause_type` is a source hint only."""
+    rules = [rule["id"] for rule in pb["rules"]]
+    by_type = {rule["clause_type"]: rule["id"] for rule in pb["rules"]}
+    # With no label to go by, pick a rule that is fixed for the clause.
+    fallback = rules[int(order_key("rule:" + clause.id)[:8], 16) % len(rules)]
+    rule = clause.rule or by_type.get(clause.clause_type, fallback)
+    return [one_row(pb, clause, "transfer", asked, {}) for asked in (None, rule)]
 
 
 def benchmark_clauses() -> list[Clause]:
@@ -480,7 +555,10 @@ def benchmark_clauses() -> list[Clause]:
 
 
 def assemble(pb: dict, mapping: dict, redline: list[Clause], external: dict[str, list[Clause]]):
-    """Returns ({arm: {"train", "val"}}, {eval name: clauses}, stats)."""
+    """Returns ({arm: {"train", "val"}}, {eval name: clauses}, transfer inputs, stats).
+
+    The transfer inputs are our training clauses before the per-wording cap, and
+    every clause the transfer set must stay clear of."""
     stats: Counter = Counter()
     ours = [
         Clause(
@@ -513,6 +591,7 @@ def assemble(pb: dict, mapping: dict, redline: list[Clause], external: dict[str,
     val = drop_near(val, bench, "the benchmark contract", stats)
     train = drop_near(train, bench, "the benchmark contract", stats)
     train = drop_near(train, val, "a validation clause", stats)
+    own_train = train
     train = cap_templates(train, stats)
 
     arms = {}
@@ -551,7 +630,9 @@ def assemble(pb: dict, mapping: dict, redline: list[Clause], external: dict[str,
         "heldout_synthetic": heldout,
         "external_type_test": foreign,
     }
-    return arms, evals, stats
+    held_out = [*sealed, *bench, *(c for part in arms.values() for c in part["val"])]
+    held_out = list({c.id: c for c in held_out}.values())
+    return arms, evals, (own_train, held_out), stats
 
 
 def summary(clauses: list[Clause]) -> dict:
@@ -561,7 +642,7 @@ def summary(clauses: list[Clause]) -> dict:
         "clauses": len(clauses),
         "rule_rows": len(decided),
         "by_source": count(c.source for c in clauses),
-        "by_clause_type": count(t for c in clauses for t in c.clause_types),
+        "by_clause_type": count(t for c in clauses for t in c.clause_types or ["unlabelled"]),
         "two_topic_clauses": count("+".join(c.clause_types) for c in clauses if c.second_type),
         "by_language": count(c.language for c in clauses),
         "by_rule_and_decision": count(f"{c.rule}:{c.decision}" for c in decided),
@@ -611,13 +692,13 @@ def build(out: Path = OUT) -> dict:
     }
     info = json.loads(pq.read_schema(ledgar["train"]).metadata[b"huggingface"])
     names = info["info"]["features"]["label"]["names"]
+    records = {
+        "cuad": list(cuad_records(table(download("cuad", single)))),
+        "alea": list(alea_records(table(download("alea", single)))),
+    }
     external = {
-        "cuad": external_clauses(
-            "cuad", cuad_records(table(download("cuad", single))), CUAD_LABELS, stats
-        ),
-        "alea": external_clauses(
-            "alea", alea_records(table(download("alea", single))), ALEA_LABELS, stats
-        ),
+        "cuad": external_clauses("cuad", records["cuad"], CUAD_LABELS, stats),
+        "alea": external_clauses("alea", records["alea"], ALEA_LABELS, stats),
         "ledgar": external_clauses(
             "ledgar",
             ledgar_records({s: table(p) for s, p in ledgar.items()}, names),
@@ -625,12 +706,13 @@ def build(out: Path = OUT) -> dict:
             stats,
         ),
     }
-    arms, evals, more = assemble(pb, mapping, redline, external)
+    arms, evals, (own_train, held_out), more = assemble(pb, mapping, redline, external)
     stats += more
+    transfer = transfer_clauses(own_train, held_out, records, stats)
 
     files = {}
 
-    def write(name: str, clauses: list[Clause], split: str) -> None:
+    def write(name: str, clauses: list[Clause], rows_of) -> None:
         path = out / name
         path.parent.mkdir(parents=True, exist_ok=True)
         # A fixed shuffle: training frameworks that read in order still see a mix.
@@ -638,7 +720,7 @@ def build(out: Path = OUT) -> dict:
         text = "".join(
             json.dumps(row, ensure_ascii=False) + "\n"
             for clause in ordered
-            for row in to_rows(pb, mapping, clause, split)
+            for row in rows_of(clause)
         )
         path.write_bytes(text.encode("utf-8"))
         files[name] = {
@@ -649,9 +731,14 @@ def build(out: Path = OUT) -> dict:
 
     for arm, parts in arms.items():
         for part, clauses in parts.items():
-            write(f"{arm}/{part}.jsonl", clauses, part)
+            write(f"{arm}/{part}.jsonl", clauses, partial(to_rows, pb, mapping, split=part))
     for name, clauses in evals.items():
-        write(f"eval/{name}.jsonl", clauses, name)
+        write(f"eval/{name}.jsonl", clauses, partial(to_rows, pb, mapping, split=name))
+    write("distill/transfer.jsonl", transfer, partial(transfer_rows, pb))
+    # These rows carry no answers, so the decisions `summary` counts are not in them.
+    entry = files["distill/transfer.jsonl"]
+    entry["rule_rows"] = len(transfer)
+    del entry["by_rule_and_decision"]
 
     manifest = {
         "seed": SEED,

@@ -20,12 +20,19 @@ rows and gaps. The output holds third-party contract text, so git ignores it.
 | `eval/test.jsonl` | The redline dataset's test split. Run once, at the end |
 | `eval/heldout_synthetic.jsonl` | Our own wordings, never trained on. Report separately |
 | `eval/external_type_test.jsonl` | US contract clauses from the external datasets, clause type only. Report separately |
+| `distill/transfer.jsonl` | Unlabelled clauses for a teacher model to answer, to train a smaller one |
 
 Arms: `core` (redline and synthetic), `core_cuad`, `core_cuad_alea` and
 `core_cuad_alea_ledgar`. Each row is one Laya training case plus where it came from.
 A clause gives one `clause_type` row, and one `rule` row when it can teach a decision.
 `clause_types` lists its topics. A two-topic clause has no `expected`; it uses Laya's
 `gold` form with half the probability on each type.
+
+The transfer set has a `clause_type` row and one `rule` row per clause, with no
+`expected` or `gold`. It holds our training clauses and more clauses from CUAD and ALEA
+training contracts. LEDGAR is left out. The rule follows the source label; a clause
+without a mapped label gets a fixed pseudo-random rule. `clause_type` there is only a
+hint from the source and may be null. The leakage check below covers it too.
 
 ## Sources
 
